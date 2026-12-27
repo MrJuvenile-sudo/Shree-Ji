@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Heart, ShoppingBag, Package, MapPin, MessageCircle, ShieldCheck, ChevronRight, Truck, LogOut, User, Printer } from 'lucide-react';
+import { Heart, ShoppingBag, Package, MapPin, MessageCircle, ShieldCheck, ChevronRight, Truck, LogOut, User, Printer, Eye, EyeOff, Mail, KeyRound } from 'lucide-react';
 import { useStore } from '@/lib/store-context';
 import { useAuth } from '@/lib/auth';
 import { usePaymentSettings } from '@/lib/settings';
@@ -550,38 +550,115 @@ function AuthPanel() {
 }
 
 export function AuthForm() {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const paymentSettings = usePaymentSettings();
+  const [mode, setMode] = useState<'signin' | 'signup' | 'otp' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+
+  const waSupportUrl = paymentSettings?.whatsapp_number
+    ? buildWhatsAppChatUrl(
+        paymentSettings.whatsapp_number,
+        'Radhe Radhe SHREEJI Team! I would like to sign in / place a quick order via WhatsApp.'
+      )
+    : '';
+
+  const signInWithGoogle = async () => {
+    setError(null);
+    setInfoMsg(null);
+    setOauthBusy(true);
+    try {
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/account` },
+      });
+      if (oauthError) throw oauthError;
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Google sign-in is not enabled yet in Supabase Authentication → Providers.'
+      );
+      setOauthBusy(false);
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setInfoMsg(null);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError('Enter a valid email address.');
+      return;
+    }
+
+    if (mode === 'forgot') {
+      setBusy(true);
+      try {
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: `${window.location.origin}/account`,
+        });
+        if (resetError) throw resetError;
+        setInfoMsg('Password reset link sent! Check your email inbox (and spam folder).');
+      } catch (err) {
+        setError(err instanceof Error && err.message ? err.message : 'Could not send reset email.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (mode === 'otp') {
+      setBusy(true);
+      try {
+        const { error: otpError } = await supabase.auth.signInWithOtp({
+          email: email.trim(),
+          options: { emailRedirectTo: `${window.location.origin}/account` },
+        });
+        if (otpError) throw otpError;
+        setInfoMsg('Magic sign-in link sent! Open the link in your email to sign in instantly.');
+      } catch (err) {
+        setError(err instanceof Error && err.message ? err.message : 'Could not send sign-in link.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (mode === 'signup' && fullName.trim().length < 2) {
+      setError('Enter your full name.');
       return;
     }
     if (password.length < 6) {
       setError('Password must be at least 6 characters.');
       return;
     }
+
     setBusy(true);
     try {
       if (mode === 'signup') {
-        const { error } = await supabase.auth.signUp({
-          email,
+        const { error: signUpError } = await supabase.auth.signUp({
+          email: email.trim(),
           password,
-          options: { data: { full_name: fullName.trim() } },
+          options: {
+            data: { full_name: fullName.trim() },
+            emailRedirectTo: `${window.location.origin}/account`,
+          },
         });
-        if (error) throw error;
+        if (signUpError) throw signUpError;
         setDone(true);
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (signInError) throw signInError;
       }
     } catch (err) {
       setError(
@@ -596,82 +673,255 @@ export function AuthForm() {
 
   if (done) {
     return (
-      <div className="container-site max-w-md py-16 text-center">
-        <h2 className="font-heading text-2xl text-indigo-800">Welcome to SHREEJI</h2>
-        <p className="mt-3 text-sm text-indigo-500">
-          Your account is created. You are now signed in — your orders will appear here after your
-          first purchase.
+      <div className="py-6 text-center">
+        <ShieldCheck className="mx-auto h-10 w-10 text-green-700" aria-hidden="true" />
+        <h2 className="mt-3 font-heading text-2xl font-bold text-indigo-900">Welcome to SHREEJI</h2>
+        <p className="mt-2 text-sm text-indigo-600">
+          Your account has been created for <span className="font-medium text-indigo-900">{email}</span>.
+          If email confirmation is enabled, please confirm via the link sent to your inbox.
         </p>
-        <Link to="/shop" className="btn-primary mt-6">Browse the Collection</Link>
+        <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+          <button
+            type="button"
+            onClick={() => {
+              setDone(false);
+              setMode('signin');
+            }}
+            className="btn-primary"
+          >
+            Go to Sign In
+          </button>
+          <Link to="/shop" className="btn-outline">Browse Collection</Link>
+        </div>
       </div>
     );
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4" noValidate>
-      {mode === 'signup' && (
+    <div className="space-y-5">
+      {/* Mode Switcher Tabs */}
+      <div className="grid grid-cols-2 border border-gold-400/35 bg-cream-200/70 p-1" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'signin' || mode === 'otp' || mode === 'forgot'}
+          onClick={() => {
+            setMode('signin');
+            setError(null);
+            setInfoMsg(null);
+          }}
+          className={`min-h-[40px] text-xs font-semibold uppercase tracking-wider transition-colors ${
+            mode !== 'signup'
+              ? 'bg-indigo-800 text-ivory-100 shadow-xs'
+              : 'text-indigo-700 hover:text-indigo-900'
+          }`}
+        >
+          Sign In
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'signup'}
+          onClick={() => {
+            setMode('signup');
+            setError(null);
+            setInfoMsg(null);
+          }}
+          className={`min-h-[40px] text-xs font-semibold uppercase tracking-wider transition-colors ${
+            mode === 'signup'
+              ? 'bg-indigo-800 text-ivory-100 shadow-xs'
+              : 'text-indigo-700 hover:text-indigo-900'
+          }`}
+        >
+          Create Account
+        </button>
+      </div>
+
+      {/* Social & Instant Login Buttons */}
+      <div className="space-y-2.5">
+        <button
+          type="button"
+          onClick={signInWithGoogle}
+          disabled={oauthBusy || busy}
+          className="flex min-h-[46px] w-full items-center justify-center gap-2.5 border border-indigo-700/25 bg-white px-4 text-sm font-medium text-indigo-900 shadow-xs transition-colors hover:border-gold-400 hover:bg-cream-200/40 disabled:opacity-60"
+        >
+          <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z" />
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z" />
+            <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z" />
+            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z" />
+          </svg>
+          {oauthBusy ? 'Connecting to Google…' : 'Continue with Google'}
+        </button>
+
+        {waSupportUrl && (
+          <a
+            href={waSupportUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex min-h-[46px] w-full items-center justify-center gap-2 border border-green-700/35 bg-green-50/70 px-4 text-sm font-medium text-green-800 transition-colors hover:border-green-700 hover:bg-green-700 hover:text-white"
+          >
+            <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Continue via WhatsApp
+          </a>
+        )}
+      </div>
+
+      <div className="relative flex items-center py-1">
+        <span className="flex-1 border-t border-gold-400/30" />
+        <span className="px-3 text-[0.68rem] font-medium uppercase tracking-wider text-indigo-400">
+          or with email
+        </span>
+        <span className="flex-1 border-t border-gold-400/30" />
+      </div>
+
+      {/* Email / Password / Magic Link Form */}
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        {mode === 'signup' && (
+          <div>
+            <label htmlFor="auth-name" className="mb-1 block text-xs font-medium text-indigo-700">
+              Full name
+            </label>
+            <input
+              id="auth-name"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              autoComplete="name"
+              placeholder="Your full name"
+              className="min-h-[46px] w-full border border-indigo-700/25 bg-white px-3 text-sm text-indigo-900 placeholder:text-indigo-400/70 focus:border-gold-400 focus:outline-none"
+            />
+          </div>
+        )}
+
         <div>
-          <label htmlFor="auth-name" className="mb-1 block text-xs font-medium text-indigo-600">
-            Full name
+          <label htmlFor="auth-email" className="mb-1 block text-xs font-medium text-indigo-700">
+            Email address
           </label>
           <input
-            id="auth-name"
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            autoComplete="name"
-            className="min-h-[48px] w-full border border-indigo-700/30 bg-ivory-100 px-3 text-sm text-indigo-800 focus:border-gold-400 focus:outline-none"
+            id="auth-email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+            placeholder="you@example.com"
+            className="min-h-[46px] w-full border border-indigo-700/25 bg-white px-3 text-sm text-indigo-900 placeholder:text-indigo-400/70 focus:border-gold-400 focus:outline-none"
           />
         </div>
-      )}
-      <div>
-        <label htmlFor="auth-email" className="mb-1 block text-xs font-medium text-indigo-600">
-          Email
-        </label>
-        <input
-          id="auth-email"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          autoComplete="email"
-          className="min-h-[48px] w-full border border-indigo-700/30 bg-ivory-100 px-3 text-sm text-indigo-800 focus:border-gold-400 focus:outline-none"
-        />
-      </div>
-      <div>
-        <label htmlFor="auth-password" className="mb-1 block text-xs font-medium text-indigo-600">
-          Password
-        </label>
-        <input
-          id="auth-password"
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-          className="min-h-[48px] w-full border border-indigo-700/30 bg-ivory-100 px-3 text-sm text-indigo-800 focus:border-gold-400 focus:outline-none"
-        />
-      </div>
 
-      {error && (
-        <p className="border border-rust-200 bg-rust-50 px-4 py-3 text-sm text-rust-500" role="alert">
-          {error}
-        </p>
-      )}
+        {(mode === 'signin' || mode === 'signup') && (
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label htmlFor="auth-password" className="block text-xs font-medium text-indigo-700">
+                Password
+              </label>
+              {mode === 'signin' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('forgot');
+                    setError(null);
+                    setInfoMsg(null);
+                  }}
+                  className="text-xs font-medium text-indigo-600 underline-offset-2 hover:text-gold-600 hover:underline"
+                >
+                  Forgot password?
+                </button>
+              )}
+            </div>
+            <div className="relative">
+              <input
+                id="auth-password"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                placeholder="At least 6 characters"
+                className="min-h-[46px] w-full border border-indigo-700/25 bg-white px-3 pr-11 text-sm text-indigo-900 placeholder:text-indigo-400/70 focus:border-gold-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((s) => !s)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center text-indigo-500 hover:text-indigo-800"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+              </button>
+            </div>
+          </div>
+        )}
 
-      <button type="submit" disabled={busy} className="btn-gold w-full">
-        {busy ? 'Please wait…' : mode === 'signup' ? 'Create Account' : 'Sign In'}
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          setMode(mode === 'signin' ? 'signup' : 'signin');
-          setError(null);
-        }}
-        className="w-full py-2 text-center text-sm text-indigo-600 underline-offset-4 hover:underline"
-      >
-        {mode === 'signin'
-          ? 'New to SHREEJI? Create an account'
-          : 'Already have an account? Sign in'}
-      </button>
-    </form>
+        {error && (
+          <p className="border border-rust-200 bg-rust-50 px-3.5 py-2.5 text-xs font-medium text-rust-600" role="alert">
+            {error}
+          </p>
+        )}
+
+        {infoMsg && (
+          <p className="border border-green-700/30 bg-green-50 px-3.5 py-2.5 text-xs font-medium text-green-800" role="status">
+            {infoMsg}
+          </p>
+        )}
+
+        <button type="submit" disabled={busy || oauthBusy} className="btn-gold w-full font-semibold">
+          {busy
+            ? 'Please wait…'
+            : mode === 'signup'
+              ? 'Create Account'
+              : mode === 'otp'
+                ? 'Send Magic Sign-In Link'
+                : mode === 'forgot'
+                  ? 'Send Password Reset Link'
+                  : 'Sign In'}
+        </button>
+
+        {/* Secondary Auth Options */}
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-1 text-xs">
+          {mode !== 'otp' ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMode('otp');
+                setError(null);
+                setInfoMsg(null);
+              }}
+              className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:text-gold-600"
+            >
+              <Mail className="h-3.5 w-3.5" aria-hidden="true" /> Sign in with email link (no password)
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signin');
+                setError(null);
+                setInfoMsg(null);
+              }}
+              className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:text-gold-600"
+            >
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" /> Back to password sign in
+            </button>
+          )}
+          {mode === 'forgot' && (
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signin');
+                setError(null);
+                setInfoMsg(null);
+              }}
+              className="font-medium text-indigo-600 hover:text-gold-600"
+            >
+              Back to Sign In
+            </button>
+          )}
+        </div>
+      </form>
+
+      <p className="flex items-center justify-center gap-1.5 border-t border-gold-400/20 pt-3 text-[0.68rem] text-indigo-400">
+        <ShieldCheck className="h-3.5 w-3.5 text-green-700" aria-hidden="true" />
+        100% Secure · Protected by Supabase Auth
+      </p>
+    </div>
   );
 }
 

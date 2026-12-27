@@ -202,7 +202,7 @@ function AdminAuth() {
         <p className="mt-6 text-xs font-semibold uppercase tracking-widest2 text-gold-300">Private workspace</p>
         <p className="mt-2 text-sm text-ivory-200/75">Sign in with an approved SHREEJI staff account to continue.</p>
       </div>
-      <div className="mx-auto mt-6 max-w-md overflow-hidden bg-ivory-100"><AuthForm /></div>
+      <div className="mx-auto mt-6 max-w-md border border-gold-400/35 bg-ivory-100 p-6 shadow-lg sm:p-8"><AuthForm /></div>
     </div>
   );
 }
