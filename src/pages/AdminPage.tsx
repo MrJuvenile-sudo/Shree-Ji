@@ -290,8 +290,17 @@ function AdminDenied({ email, onSignOut }: { email: string; onSignOut: () => Pro
   );
 }
 
+function getTimeGreeting(date: Date = new Date()): string {
+  const hour = date.getHours();
+  if (hour >= 5 && hour < 12) return 'Good morning';
+  if (hour >= 12 && hour < 17) return 'Good afternoon';
+  if (hour >= 17 && hour < 21) return 'Good evening';
+  return 'Good night';
+}
+
 function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: string; onSignOut: () => Promise<void> }) {
   const [tab, setTab] = useState<Tab>('overview');
+  const [now, setNow] = useState(() => new Date());
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [collections, setCollections] = useState<CollectionRow[]>([]);
@@ -371,12 +380,29 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const totals = {
     revenue: orders.filter((order) => order.payment_status === 'paid').reduce((sum, order) => sum + order.total, 0),
     orders: orders.length,
     pending: orders.filter((order) => order.status !== 'delivered' && order.status !== 'cancelled' && order.status !== 'refunded').length,
     lowStock: products.flatMap((product) => product.product_variants ?? []).filter((variant) => variant.stock > 0 && variant.stock <= 10).length,
   };
+
+  const pendingVerificationCount = orders.filter(
+    (order) => order.payment_status === 'pending' && (order.payment_method === 'upi' || order.payment_method === 'whatsapp')
+  ).length;
+  const greeting = getTimeGreeting(now);
+  const formattedNow = now.toLocaleString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 
   const refresh = () => loadData();
 
@@ -409,30 +435,88 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
 
   return (
     <div className="min-h-screen bg-cream-200 text-indigo-800">
-      <header className="border-b border-gold-400/25 bg-indigo-900 text-ivory-100">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-10">
-          <div className="flex items-center gap-4"><Logo variant="light" className="max-w-[150px]" /><span className="hidden h-6 w-px bg-gold-300/40 sm:block" /><span className="hidden text-xs uppercase tracking-widest2 text-ivory-200/70 sm:block">Control centre</span></div>
-          <div className="flex items-center gap-3"><span className="hidden text-right sm:block"><span className="block text-xs font-medium text-ivory-100">{ROLE_LABELS[role]}</span><span className="block text-[0.68rem] text-ivory-200/60">{email}</span></span><button onClick={() => onSignOut()} aria-label="Sign out" className="flex h-10 w-10 items-center justify-center border border-ivory-200/20 text-ivory-200 transition-colors hover:border-gold-300 hover:text-gold-300"><LogOut className="h-4 w-4" aria-hidden="true" /></button></div>
+      <header className="sticky top-0 z-40 border-b border-gold-400/25 bg-gradient-to-r from-indigo-950 via-indigo-900 to-peacock text-ivory-100 shadow-sm">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-10">
+          <div className="flex items-center gap-3 sm:gap-4">
+            <Logo variant="light" className="max-w-[130px] sm:max-w-[150px]" />
+            <span className="hidden h-6 w-px bg-gold-300/40 sm:block" />
+            <span className="hidden text-xs font-medium uppercase tracking-widest2 text-gold-300/90 sm:block">Control Centre</span>
+          </div>
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <Link
+              to="/"
+              className="inline-flex min-h-[36px] items-center gap-1.5 border border-gold-400/40 bg-ivory-100/10 px-3 text-xs font-medium text-ivory-100 transition-colors hover:border-gold-300 hover:bg-ivory-100/20 lg:hidden"
+            >
+              <Store className="h-3.5 w-3.5 text-gold-300" aria-hidden="true" /> Store
+            </Link>
+            <span className="hidden text-right sm:block">
+              <span className="block text-xs font-semibold text-ivory-100">{ROLE_LABELS[role]}</span>
+              <span className="block text-[0.68rem] text-ivory-200/70">{email}</span>
+            </span>
+            <button
+              onClick={() => onSignOut()}
+              aria-label="Sign out"
+              title="Sign out"
+              className="flex h-10 w-10 items-center justify-center border border-ivory-200/25 text-ivory-200 transition-colors hover:border-gold-300 hover:text-gold-300"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </header>
       <div className="mx-auto flex max-w-[1440px] flex-col lg:flex-row">
-        <aside className="border-b border-gold-400/30 bg-ivory-100 lg:sticky lg:top-0 lg:max-h-[calc(100vh-81px)] lg:w-72 lg:shrink-0 lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r">
-          <nav className="grid grid-cols-2 gap-2 p-3 lg:block lg:space-y-0.5 lg:p-4" aria-label="Admin sections">
+        {/* Mobile compact horizontal tab strip */}
+        <div className="border-b border-gold-400/30 bg-ivory-100 px-3 py-2.5 lg:hidden">
+          <nav className="no-scrollbar flex gap-1.5 overflow-x-auto" aria-label="Admin sections mobile">
+            {navGroups.flatMap((g) => g.items).filter((item) => item.show).map((item) => {
+              const active = tab === item.tab;
+              const Icon = item.Icon;
+              return (
+                <button
+                  key={item.tab}
+                  onClick={() => setTab(item.tab)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-xs'
+                      : 'border-indigo-700/20 bg-cream-200/60 text-indigo-700 hover:border-gold-400'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  {item.label}
+                  {item.tab === 'orders' && pendingVerificationCount > 0 && (
+                    <span className="ml-0.5 rounded-full bg-gold-400 px-1.5 py-0.2 text-[0.6rem] font-bold text-indigo-900">
+                      {pendingVerificationCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Desktop sticky sidebar */}
+        <aside className="hidden border-r border-gold-400/30 bg-ivory-100 lg:sticky lg:top-[69px] lg:block lg:max-h-[calc(100vh-69px)] lg:w-72 lg:shrink-0 lg:self-start lg:overflow-y-auto">
+          <nav className="space-y-0.5 p-4" aria-label="Admin sections">
             {navGroups.map((group) => (
               <Fragment key={group.heading || 'main'}>
-                {group.heading !== '' && <p className="col-span-2 px-2 pb-1 pt-4 text-[0.65rem] font-semibold uppercase tracking-widest2 text-gold-600 lg:px-4 lg:pb-1 lg:pt-5">{group.heading}</p>}
+                {group.heading !== '' && <p className="px-4 pb-1 pt-5 text-[0.65rem] font-semibold uppercase tracking-widest2 text-gold-600">{group.heading}</p>}
                 {group.items.filter((item) => item.show).map((item) => (
-                  <AdminNavButton key={item.tab} tab={item.tab} active={tab} setTab={setTab} Icon={item.Icon}>{item.label}</AdminNavButton>
+                  <AdminNavButton
+                    key={item.tab}
+                    tab={item.tab}
+                    active={tab}
+                    setTab={setTab}
+                    Icon={item.Icon}
+                    badge={item.tab === 'orders' && pendingVerificationCount > 0 ? pendingVerificationCount : undefined}
+                  >
+                    {item.label}
+                  </AdminNavButton>
                 ))}
               </Fragment>
             ))}
-            <Link to="/" className="col-span-2 mt-1 flex min-h-[44px] items-center justify-center gap-2 border border-gold-400/40 bg-cream-200 text-sm font-medium text-indigo-800 transition-colors hover:border-gold-400 hover:bg-gold-400/10 lg:hidden">
-              <Store className="h-4 w-4 text-gold-600" aria-hidden="true" />
-              View storefront
-              <ArrowRight className="h-4 w-4 text-gold-600" aria-hidden="true" />
-            </Link>
           </nav>
-          <div className="hidden border-t border-gold-400/20 p-4 lg:block">
+          <div className="border-t border-gold-400/20 p-4">
             <Link
               to="/"
               className="group flex items-center justify-between gap-2 border border-gold-400/40 bg-cream-200 px-4 py-3 text-sm font-medium text-indigo-800 transition-colors hover:border-gold-400 hover:bg-gold-400/10"
@@ -444,7 +528,7 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
               <ArrowRight className="h-4 w-4 text-gold-600 transition-transform group-hover:translate-x-0.5 group-hover:text-pink-600" aria-hidden="true" />
             </Link>
             <div className="mt-4 flex items-start gap-2.5 px-1">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center bg-indigo-800 font-heading text-sm text-gold-300" aria-hidden="true">{(email[0] ?? 'S').toUpperCase()}</span>
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-800 font-heading text-sm font-bold text-gold-300" aria-hidden="true">{(email[0] ?? 'S').toUpperCase()}</span>
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-indigo-900">{ROLE_LABELS[role]} workspace</p>
                 <p className="truncate text-[0.68rem] leading-relaxed text-indigo-500" title={email}>{email}</p>
@@ -453,25 +537,42 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
           </div>
         </aside>
         <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-10">
-          <div className="mb-8 flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow text-gold-600">SHREEJI operations</p><h1 className="mt-2 font-heading text-4xl text-indigo-900">{tab === 'overview' ? `Good morning, ${ROLE_LABELS[role].toLowerCase()}.` : TAB_TITLES[tab]}</h1></div><button onClick={refresh} className="btn-outline"><RefreshCw className="h-4 w-4" aria-hidden="true" /> Refresh</button></div>
+          <div className="mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-gold-400/25 pb-5">
+            <div>
+              <p className="eyebrow text-gold-600">SHREEJI operations · {formattedNow}</p>
+              <h1 className="mt-1.5 font-heading text-3xl font-bold text-indigo-900 sm:text-4xl">
+                {tab === 'overview' ? `${greeting}, ${ROLE_LABELS[role]}.` : TAB_TITLES[tab]}
+              </h1>
+            </div>
+            <button onClick={refresh} className="btn-outline min-h-[40px] px-4 text-xs">
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
+            </button>
+          </div>
           {error && <p className="mb-6 border border-rust-200 bg-rust-50 px-4 py-3 text-sm text-rust-600" role="alert">{error}</p>}
-          {loading ? <AdminSkeleton /> : tab === 'overview' ? <Overview totals={totals} products={products} orders={orders} /> : tab === 'catalogue' ? <Catalogue products={products} categories={categories} collections={collections} onRefresh={refresh} /> : tab === 'categories' ? <CategoriesAdmin categories={categories} onRefresh={refresh} /> : tab === 'collections' ? <CollectionsAdmin collections={collections} onRefresh={refresh} /> : tab === 'homepage' ? <HomepageAdmin canEdit={canManageContent} /> : tab === 'orders' ? <Orders orders={orders} onRefresh={refresh} canDelete={isOwner} /> : tab === 'payments' ? <PaymentsAdmin canEdit={canManageCatalogue} /> : tab === 'custom' ? <CustomOrdersAdmin role={role} /> : tab === 'coupons' ? <Coupons coupons={coupons} onRefresh={refresh} /> : tab === 'campaigns' ? <CampaignsAdmin products={products} onRefresh={refresh} /> : tab === 'notifications' ? <NotificationsAdmin /> : tab === 'verses' ? <VersesAdmin verses={verses} divineNames={divineNames} onRefresh={refresh} /> : tab === 'media' ? <MediaAdmin media={media} onRefresh={refresh} /> : tab === 'settings' ? <SiteSettingsAdmin /> : tab === 'staff' ? <StaffAdmin staff={staff} onRefresh={refresh} /> : <DesignRequests requests={requests} onRefresh={refresh} />}
+          {loading ? <AdminSkeleton /> : tab === 'overview' ? <Overview totals={totals} products={products} orders={orders} onNavigate={setTab} pendingVerifyCount={pendingVerificationCount} canManageCatalogue={canManageCatalogue} /> : tab === 'catalogue' ? <Catalogue products={products} categories={categories} collections={collections} onRefresh={refresh} /> : tab === 'categories' ? <CategoriesAdmin categories={categories} onRefresh={refresh} /> : tab === 'collections' ? <CollectionsAdmin collections={collections} onRefresh={refresh} /> : tab === 'homepage' ? <HomepageAdmin canEdit={canManageContent} /> : tab === 'orders' ? <Orders orders={orders} onRefresh={refresh} canDelete={isOwner} /> : tab === 'payments' ? <PaymentsAdmin canEdit={canManageCatalogue} /> : tab === 'custom' ? <CustomOrdersAdmin role={role} /> : tab === 'coupons' ? <Coupons coupons={coupons} onRefresh={refresh} /> : tab === 'campaigns' ? <CampaignsAdmin products={products} onRefresh={refresh} /> : tab === 'notifications' ? <NotificationsAdmin /> : tab === 'verses' ? <VersesAdmin verses={verses} divineNames={divineNames} onRefresh={refresh} /> : tab === 'media' ? <MediaAdmin media={media} onRefresh={refresh} /> : tab === 'settings' ? <SiteSettingsAdmin /> : tab === 'staff' ? <StaffAdmin staff={staff} onRefresh={refresh} /> : <DesignRequests requests={requests} onRefresh={refresh} />}
         </main>
       </div>
     </div>
   );
 }
 
-function AdminNavButton({ tab, active, setTab, Icon, children }: { tab: Tab; active: Tab; setTab: (tab: Tab) => void; Icon: typeof LayoutDashboard; children: React.ReactNode }) {
+function AdminNavButton({ tab, active, setTab, Icon, badge, children }: { tab: Tab; active: Tab; setTab: (tab: Tab) => void; Icon: typeof LayoutDashboard; badge?: number; children: React.ReactNode }) {
   const isActive = active === tab;
   return (
     <button
       onClick={() => setTab(tab)}
       aria-current={isActive ? 'page' : undefined}
-      className={`flex min-h-[48px] w-full min-w-0 items-center justify-start gap-2.5 border border-transparent px-3 text-left text-sm font-medium leading-tight transition-colors lg:min-h-[44px] lg:border-b-0 lg:border-l-2 lg:px-4 lg:py-2 ${isActive ? 'border-gold-400 bg-indigo-800 text-ivory-100' : 'text-indigo-600 hover:border-gold-400/30 hover:bg-cream-300 hover:text-indigo-900'}`}
+      className={`flex min-h-[44px] w-full min-w-0 items-center justify-between gap-2.5 border-l-2 px-4 py-2 text-left text-sm font-medium leading-tight transition-colors ${isActive ? 'border-gold-400 bg-indigo-800 text-ivory-100' : 'border-transparent text-indigo-600 hover:border-gold-400/30 hover:bg-cream-300 hover:text-indigo-900'}`}
     >
-      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-      {children}
+      <span className="flex min-w-0 items-center gap-2.5">
+        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="truncate">{children}</span>
+      </span>
+      {badge !== undefined && badge > 0 && (
+        <span className="shrink-0 rounded-full bg-gold-400 px-2 py-0.5 text-[0.65rem] font-bold tabular-nums text-indigo-900">
+          {badge}
+        </span>
+      )}
     </button>
   );
 }
@@ -499,16 +600,131 @@ function AdminSkeleton() {
   return <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4" aria-busy="true">{Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-32 animate-pulse bg-cream-300" />)}</div>;
 }
 
-function Overview({ totals, products, orders }: { totals: { revenue: number; orders: number; pending: number; lowStock: number }; products: ProductRow[]; orders: OrderRow[] }) {
+function Overview({
+  totals,
+  products,
+  orders,
+  onNavigate,
+  pendingVerifyCount,
+  canManageCatalogue,
+}: {
+  totals: { revenue: number; orders: number; pending: number; lowStock: number };
+  products: ProductRow[];
+  orders: OrderRow[];
+  onNavigate: (tab: Tab) => void;
+  pendingVerifyCount: number;
+  canManageCatalogue: boolean;
+}) {
   const trend = useMemo(() => buildTrend(orders), [orders]);
   const peak = Math.max(1, ...trend.map((day) => day.revenue));
   const cards = [
-    { label: 'Paid revenue in view', value: formatMoney(totals.revenue), Icon: PackageCheck },
-    { label: 'Orders in view', value: totals.orders.toString(), Icon: ClipboardList },
-    { label: 'Needs fulfilment', value: totals.pending.toString(), Icon: Boxes },
-    { label: 'Low-stock sizes', value: totals.lowStock.toString(), Icon: ShieldCheck },
+    { label: 'Paid revenue', value: formatMoney(totals.revenue), Icon: PackageCheck, target: 'payments' as Tab },
+    { label: 'Total orders', value: totals.orders.toString(), Icon: ClipboardList, target: 'orders' as Tab },
+    { label: 'Needs fulfilment', value: totals.pending.toString(), Icon: Boxes, target: 'orders' as Tab },
+    { label: 'Low-stock sizes', value: totals.lowStock.toString(), Icon: ShieldCheck, target: (canManageCatalogue ? 'catalogue' : 'overview') as Tab },
   ];
-  return <div className="space-y-8"><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{cards.map(({ label, value, Icon }) => <div key={label} className="border border-gold-400/30 bg-ivory-100 p-5"><Icon className="h-5 w-5 text-gold-600" aria-hidden="true" /><p className="mt-5 text-xs uppercase tracking-widest2 text-indigo-500">{label}</p><p className="mt-2 font-heading text-3xl text-indigo-900">{value}</p></div>)}</div>
+  return (
+    <div className="space-y-8">
+      {/* KPI Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {cards.map(({ label, value, Icon, target }) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => onNavigate(target)}
+            className="border border-gold-400/35 bg-ivory-100 p-5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-gold-400 hover:shadow-sm"
+          >
+            <Icon className="h-5 w-5 text-gold-600" aria-hidden="true" />
+            <p className="mt-4 text-xs font-semibold uppercase tracking-widest2 text-indigo-500">{label}</p>
+            <p className="mt-1.5 font-heading text-3xl font-bold tabular-nums text-indigo-900">{value}</p>
+          </button>
+        ))}
+      </div>
+
+      {/* Quick Action Shortcuts */}
+      <section aria-label="Quick actions" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => onNavigate('orders')}
+          className="flex items-center justify-between border border-gold-400/35 bg-ivory-100 px-4 py-3.5 text-left transition-colors hover:border-gold-400 hover:bg-cream-200/50"
+        >
+          <span>
+            <span className="block text-sm font-semibold text-indigo-900">Manage Orders</span>
+            <span className="block text-xs text-indigo-500">
+              {pendingVerifyCount > 0 ? `${pendingVerifyCount} awaiting verification` : 'View & update order status'}
+            </span>
+          </span>
+          <ArrowRight className="h-4 w-4 shrink-0 text-gold-600" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate('payments')}
+          className="flex items-center justify-between border border-gold-400/35 bg-ivory-100 px-4 py-3.5 text-left transition-colors hover:border-gold-400 hover:bg-cream-200/50"
+        >
+          <span>
+            <span className="block text-sm font-semibold text-indigo-900">Payment Settings</span>
+            <span className="block text-xs text-indigo-500">UPI, WhatsApp &amp; COD controls</span>
+          </span>
+          <ArrowRight className="h-4 w-4 shrink-0 text-gold-600" aria-hidden="true" />
+        </button>
+        {canManageCatalogue && (
+          <>
+            <button
+              type="button"
+              onClick={() => onNavigate('catalogue')}
+              className="flex items-center justify-between border border-gold-400/35 bg-ivory-100 px-4 py-3.5 text-left transition-colors hover:border-gold-400 hover:bg-cream-200/50"
+            >
+              <span>
+                <span className="block text-sm font-semibold text-indigo-900">Product Catalogue</span>
+                <span className="block text-xs text-indigo-500">{products.length} product{products.length === 1 ? '' : 's'} in store</span>
+              </span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-gold-600" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('campaigns')}
+              className="flex items-center justify-between border border-gold-400/35 bg-ivory-100 px-4 py-3.5 text-left transition-colors hover:border-gold-400 hover:bg-cream-200/50"
+            >
+              <span>
+                <span className="block text-sm font-semibold text-indigo-900">Festivals &amp; Offers</span>
+                <span className="block text-xs text-indigo-500">Manage sale banners</span>
+              </span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-gold-600" aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </section>
+
+      {/* Recent Orders Snapshot */}
+      {orders.length > 0 && (
+        <section className="border border-gold-400/30 bg-ivory-100 p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-heading text-xl font-semibold text-indigo-900">Latest Orders</h2>
+              <p className="text-xs text-indigo-500">Most recent customer orders</p>
+            </div>
+            <button type="button" onClick={() => onNavigate('orders')} className="btn-outline min-h-[36px] px-3 text-xs">
+              Open Orders <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="mt-4 divide-y divide-gold-400/20">
+            {orders.slice(0, 5).map((o) => (
+              <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                <div>
+                  <span className="font-semibold text-indigo-900">{o.order_number}</span>
+                  <span className="ml-2 text-xs text-indigo-500">· {o.full_name}</span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <span className="rounded-sm bg-cream-200 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-indigo-800">
+                    {o.status.replace(/_/g, ' ')}
+                  </span>
+                  <span className="font-semibold tabular-nums text-indigo-900">{formatMoney(o.total)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     <section className="border border-gold-400/30 bg-ivory-100 p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="font-heading text-2xl">Last 14 days</h2><p className="text-xs text-indigo-500">Paid revenue and order count per day</p></div>
       <div className="mt-5 flex items-end gap-1.5 sm:gap-2.5" role="img" aria-label="Daily paid revenue for the last 14 days">
@@ -534,7 +750,15 @@ function Overview({ totals, products, orders }: { totals: { revenue: number; ord
       </div>
       {trend.every((day) => day.count === 0) && <p className="mt-3 text-xs italic text-indigo-500">No paid orders in this window yet — bars appear as payments are verified.</p>}
     </section>
-    <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]"><section className="border border-gold-400/30 bg-ivory-100 p-6"><div className="flex items-center justify-between gap-3"><h2 className="font-heading text-2xl">Recent orders</h2><span className="text-xs text-indigo-500">Latest 5</span></div><div className="mt-5 divide-y divide-gold-400/20">{orders.slice(0, 5).map((order) => <div key={order.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="text-sm font-medium">{order.order_number}</p><p className="text-xs text-indigo-500">{order.full_name} · {order.status.replace(/_/g, ' ')}</p></div><span className="text-sm font-medium">{formatMoney(order.total)}</span></div>)}{orders.length === 0 && <p className="py-4 text-sm text-indigo-500">No orders yet.</p>}</div></section><section className="border border-gold-400/30 bg-ivory-100 p-6"><h2 className="font-heading text-2xl">Catalogue pulse</h2><div className="mt-5 space-y-4 text-sm text-indigo-600"><p className="flex justify-between border-b border-gold-400/20 pb-3"><span>Published products</span><strong className="text-indigo-900">{products.filter((product) => product.is_published).length}</strong></p><p className="flex justify-between"><span>Out-of-stock sizes</span><strong className="text-indigo-900">{products.flatMap((product) => product.product_variants ?? []).filter((variant) => variant.stock === 0).length}</strong></p></div></section></div></div>;
+    <section className="border border-gold-400/30 bg-ivory-100 p-6">
+      <h2 className="font-heading text-xl font-semibold text-indigo-900">Catalogue pulse</h2>
+      <div className="mt-4 grid gap-4 text-sm text-indigo-600 sm:grid-cols-2">
+        <p className="flex justify-between border border-gold-400/20 bg-cream-200/40 p-3.5"><span>Published products</span><strong className="tabular-nums text-indigo-900">{products.filter((product) => product.is_published).length}</strong></p>
+        <p className="flex justify-between border border-gold-400/20 bg-cream-200/40 p-3.5"><span>Out-of-stock sizes</span><strong className="tabular-nums text-indigo-900">{products.flatMap((product) => product.product_variants ?? []).filter((variant) => variant.stock === 0).length}</strong></p>
+      </div>
+    </section>
+  </div>
+  );
 }
 
 function Catalogue({ products, categories, collections, onRefresh }: { products: ProductRow[]; categories: CategoryRow[]; collections: CollectionRow[]; onRefresh: () => void }) {
