@@ -375,28 +375,30 @@ DO $$
 DECLARE
   j record;
 BEGIN
-  FOR j IN SELECT jobid FROM cron.job WHERE jobname = 'shreeji_notify_dispatch' LOOP
-    PERFORM cron.unschedule(j.jobid);
-  END LOOP;
-  PERFORM cron.schedule(
-    'shreeji_notify_dispatch',
-    '*/5 * * * *',
-    $cron$
-    SELECT net.http_post(
-      u.url,
-      '{"source":"cron"}'::jsonb,
-      '{}'::jsonb,
-      jsonb_build_object('Content-Type', 'application/json'),
-      5000
-    )
-    FROM (
-      SELECT value->>'dispatch_url' AS url
-      FROM public.site_settings
-      WHERE key = 'notifications'
-    ) u
-    WHERE u.url IS NOT NULL AND u.url <> ''
-    $cron$
-  );
+  IF to_regclass('cron.job') IS NOT NULL THEN
+    FOR j IN SELECT jobid FROM cron.job WHERE jobname = 'shreeji_notify_dispatch' LOOP
+      PERFORM cron.unschedule(j.jobid);
+    END LOOP;
+    PERFORM cron.schedule(
+      'shreeji_notify_dispatch',
+      '*/5 * * * *',
+      $cron$
+      SELECT net.http_post(
+        u.url,
+        '{"source":"cron"}'::jsonb,
+        '{}'::jsonb,
+        jsonb_build_object('Content-Type', 'application/json'),
+        5000
+      )
+      FROM (
+        SELECT value->>'dispatch_url' AS url
+        FROM public.site_settings
+        WHERE key = 'notifications'
+      ) u
+      WHERE u.url IS NOT NULL AND u.url <> ''
+      $cron$
+    );
+  END IF;
 END $$;
 
 -- Make sure the notifications settings row exists (created in Phase 17).

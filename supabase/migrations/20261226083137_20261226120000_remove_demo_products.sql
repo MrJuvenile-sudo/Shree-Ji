@@ -60,13 +60,15 @@ BEGIN
   )
   SELECT count(*) INTO v_removed FROM deleted;
 
-  INSERT INTO admin_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
-  VALUES (
-    v_actor,
-    'demo_products_removed',
-    'products',
-    NULL,
-    jsonb_build_object('removed_count', v_removed)
-  );
+  IF v_actor IS NOT NULL THEN
+    INSERT INTO admin_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+    VALUES (
+      v_actor,
+      'demo_products_removed',
+      'products',
+      NULL,
+      jsonb_build_object('removed_count', v_removed)
+    );
+  END IF;
 END;
 $$;

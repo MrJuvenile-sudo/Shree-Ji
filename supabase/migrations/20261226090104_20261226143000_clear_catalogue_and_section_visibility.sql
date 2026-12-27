@@ -94,9 +94,11 @@ BEGIN
 
   GET DIAGNOSTICS v_archived = ROW_COUNT;
 
-  INSERT INTO admin_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
-  VALUES (v_actor, 'catalogue_cleared', 'products', NULL,
-    jsonb_build_object('deleted', v_removed, 'archived', v_archived));
+  IF v_actor IS NOT NULL THEN
+    INSERT INTO admin_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+    VALUES (v_actor, 'catalogue_cleared', 'products', NULL,
+      jsonb_build_object('deleted', v_removed, 'archived', v_archived));
+  END IF;
 
   INSERT INTO site_settings (key, value)
   VALUES ('section_visibility', jsonb_build_object(
