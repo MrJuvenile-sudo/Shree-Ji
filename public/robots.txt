@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /cart
+Disallow: /checkout
+Disallow: /account
+Disallow: /orders/
+Disallow: /invoice/
+Disallow: /order-confirmation
+Disallow: /pay/
+Disallow: /track-order
+Disallow: /wishlist
+
+Sitemap: https://devotional-fashion-e-qdk7.bolt.host/sitemap.xml

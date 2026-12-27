@@ -1,0 +1,544 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ChevronRight, Minus, Plus, ShoppingBag, RefreshCcw, Truck, MapPin, MessageCircle } from 'lucide-react';
+import { usePaymentSettings } from '@/lib/settings';
+import { buildProductWhatsAppMessage, buildWhatsAppChatUrl } from '@/lib/whatsapp';
+import {
+  fetchProductBySlug,
+  fetchRelatedProducts,
+  productImageUrl,
+  stockState,
+  isOnSale,
+  effectivePrice,
+  type Product,
+  type ProductImage,
+} from '@/lib/products';
+import { ErrorState } from '@/components/CatalogUI';
+import { supabase } from '@/lib/supabase';
+import { useSeo } from '@/lib/seo';
+import ProductCarousel from '@/components/ProductCarousel';
+import { useStore } from '@/lib/store-context';
+
+const DEMO_NOTE =
+  'This is a DEMO product. Photos, fabric details and description are placeholders until the real content is published.';
+
+function DetailSkeleton() {
+  return (
+    <div className="container-site grid gap-10 py-12 lg:grid-cols-2" aria-busy="true">
+      <div className="aspect-[4/5] animate-pulse bg-ivory-300" />
+      <div>
+        <div className="h-6 w-1/3 animate-pulse bg-ivory-300" />
+        <div className="mt-4 h-10 w-3/4 animate-pulse bg-ivory-300" />
+        <div className="mt-6 h-6 w-1/4 animate-pulse bg-ivory-300" />
+        <div className="mt-8 h-12 w-full animate-pulse bg-ivory-300" />
+      </div>
+    </div>
+  );
+}
+
+export default function ProductDetailPage() {
+  const { slug } = useParams<{ slug: string }>();
+  const navigate = useNavigate();
+  const { addToCart } = useStore();
+  const paymentSettings = usePaymentSettings();
+  const [product, setProduct] = useState<Product | null>(null);
+  const [gallery, setGallery] = useState<ProductImage[]>([]);
+  const [activeImage, setActiveImage] = useState(0);
+  const [related, setRelated] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [size, setSize] = useState<string | null>(null);
+  const [qty, setQty] = useState(1);
+  const [pincode, setPincode] = useState('');
+  const [pincodeMsg, setPincodeMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setNotFound(false);
+    setProduct(null);
+    setRelated([]);
+    setSize(null);
+    setQty(1);
+    setPincodeMsg(null);
+    setPincode('');
+
+    (async () => {
+      try {
+        const p = await fetchProductBySlug(slug ?? '');
+        if (cancelled) return;
+        if (!p) {
+          setNotFound(true);
+        } else {
+          setProduct(p);
+          setActiveImage(0);
+          supabase
+            .from('product_images')
+            .select('id, product_id, storage_path, alt_text, sort_order')
+            .eq('product_id', p.id)
+            .order('sort_order')
+            .then(({ data }: { data: ProductImage[] | null }) => {
+              if (cancelled) return;
+              const currentPaths: string[] = [];
+              for (const path of [p.image_url, p.hover_image_url]) {
+                if (path && !currentPaths.includes(path)) currentPaths.push(path);
+              }
+              const currentImages: ProductImage[] = currentPaths.map((path, index) => ({
+                id: `${p.id}-current-${index}`,
+                product_id: p.id,
+                storage_path: path,
+                alt_text: `${p.name} photo ${index + 1}`,
+                sort_order: index,
+              }));
+              const extraImages = (data ?? [])
+                .filter((image) => !currentPaths.includes(image.storage_path))
+                .map((image, index) => ({ ...image, sort_order: currentImages.length + index }));
+              setGallery([...currentImages, ...extraImages]);
+            });
+          const firstAvailable = (p.product_variants ?? []).find((v) => v.stock > 0);
+          if (firstAvailable) setSize(firstAvailable.size);
+          const rel = await fetchRelatedProducts(p.category_id, p.id);
+          if (!cancelled) setRelated(rel);
+        }
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Could not load this product.');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    window.scrollTo(0, 0);
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+
+  const variants = useMemo(() => product?.product_variants ?? [], [product]);
+  const selectedVariant = variants.find((v) => v.size === size) ?? null;
+  const state = product ? stockState(product) : 'in_stock';
+  const onSale = product ? isOnSale(product) : false;
+
+  const seoProduct = product;
+  useSeo({
+    title: seoProduct
+      ? `${seoProduct.name} — SHREEJI`
+      : 'Product — SHREEJI',
+    description:
+      seoProduct?.description ??
+      'Devotional fashion inspired by Radha Rani, Shri Krishna and Vrindavan. Divine Craft, Timeless Grace.',
+    image: seoProduct ? productImageUrl(seoProduct.image_url) : undefined,
+    jsonLd: seoProduct
+      ? {
+          '@context': 'https://schema.org',
+          '@type': 'Product',
+          name: seoProduct.name,
+          description: seoProduct.description ?? undefined,
+          image: productImageUrl(seoProduct.image_url),
+          brand: { '@type': 'Brand', name: 'SHREEJI' },
+          color: seoProduct.colour,
+          offers: {
+            '@type': 'Offer',
+            priceCurrency: 'INR',
+            price: String(effectivePrice(seoProduct)),
+            availability:
+              stockState(seoProduct) === 'out_of_stock'
+                ? 'https://schema.org/OutOfStock'
+                : 'https://schema.org/InStock',
+            itemCondition: 'https://schema.org/NewCondition',
+          },
+        }
+      : null,
+  });
+
+  const checkPincode = () => {
+    const valid = /^[1-9][0-9]{5}$/.test(pincode);
+    if (!valid) {
+      setPincodeMsg('Enter a valid 6-digit Indian pincode.');
+      return;
+    }
+    setPincodeMsg(
+      'Serviceable — delivery estimates and COD availability will be confirmed at checkout.'
+    );
+  };
+
+  if (loading) return <DetailSkeleton />;
+
+  if (notFound) {
+    return (
+      <div className="container-site flex flex-col items-center py-24 text-center">
+        <p className="font-devanagari text-lg text-gold-600">॥ राधे राधे ॥</p>
+        <h1 className="mt-4 font-heading text-4xl text-indigo-800">This piece could not be found</h1>
+        <p className="mt-3 max-w-md text-sm text-indigo-500">
+          It may have been retired or renamed. Explore the collection for designs that are available now.
+        </p>
+        <Link to="/shop" className="btn-primary mt-8">Browse the Shop</Link>
+      </div>
+    );
+  }
+
+  if (error || !product) {
+    return (
+      <div className="container-site py-16">
+        <ErrorState message={error ?? 'Product unavailable.'} />
+      </div>
+    );
+  }
+
+  const category = product.categories;
+  const selectedVariantId = selectedVariant?.id ?? null;
+  const canBuy = !!selectedVariant && selectedVariant.stock > 0;
+
+  const handleAdd = () => {
+    if (selectedVariantId) addToCart(product, selectedVariantId, qty);
+  };
+  const handleBuyNow = () => {
+    if (selectedVariantId && addToCart(product, selectedVariantId, qty)) navigate('/checkout');
+  };
+
+  const audienceLabel =
+    product.audience === 'unisex' ? 'Unisex' : product.audience === 'men' ? "Men's" : "Women's";
+  const detailRows: [string, string][] = [
+    ['Fabric', product.fabric ?? 'To be added'],
+    ['GSM', product.gsm != null ? String(product.gsm) : 'To be added'],
+    ['Fit', product.fit ?? (product.category_id && category?.slug === 'bags' ? 'One size tote' : 'Regular — see size guide')],
+    ['Print method', product.print_method ?? 'To be added'],
+    ['Wash care', product.wash_care ?? 'To be added'],
+    ['Country of origin', product.country_of_origin],
+  ];
+
+  return (
+    <div className="animate-fade-in pb-24 lg:pb-0">
+      {/* Breadcrumb */}
+      <div className="container-site pt-6">
+        <nav aria-label="Breadcrumb">
+          <ol className="flex flex-wrap items-center gap-1 text-xs text-indigo-500">
+            <li><Link to="/" className="hover:text-gold-600">Home</Link></li>
+            <li><ChevronRight className="h-3 w-3" aria-hidden="true" /></li>
+            <li><Link to="/shop" className="hover:text-gold-600">Shop</Link></li>
+            {category && (
+              <>
+                <li><ChevronRight className="h-3 w-3" aria-hidden="true" /></li>
+                <li>
+                  <Link to={`/shop/category/${category.slug}`} className="hover:text-gold-600">
+                    {category.label}
+                  </Link>
+                </li>
+              </>
+            )}
+            <li><ChevronRight className="h-3 w-3" aria-hidden="true" /></li>
+            <li className="text-indigo-800">{product.name}</li>
+          </ol>
+        </nav>
+      </div>
+
+      <div className="container-site grid gap-10 py-8 lg:grid-cols-2 lg:gap-16">
+        {/* Image gallery */}
+        <div>
+          <div className="relative aspect-[4/5] overflow-hidden bg-ivory-300">
+            {gallery.length > 0 ? (
+              <img
+                src={productImageUrl(gallery[Math.min(activeImage, gallery.length - 1)].storage_path)}
+                alt={`${product.name} — ${product.colour}`}
+                fetchPriority="high"
+                loading="eager"
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            ) : (
+              <img
+                src={productImageUrl(product.image_url)}
+                alt={`${product.name} — ${product.colour}${product.is_demo ? ', placeholder image' : ''}`}
+                fetchPriority="high"
+                loading="eager"
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            )}
+            {product.is_demo && (
+              <span className="absolute left-4 top-4 bg-gold-400 px-2.5 py-1 text-[0.65rem] font-semibold uppercase tracking-widest2 text-indigo-900">
+                Demo product
+              </span>
+            )}
+          </div>
+          {gallery.length > 1 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {gallery.map((image, index) => (
+                <button
+                  key={image.id}
+                  onClick={() => setActiveImage(index)}
+                  aria-label={`Show photo ${index + 1} of ${product.name}`}
+                  aria-pressed={index === activeImage}
+                  className={`h-16 w-14 overflow-hidden border-2 transition-colors ${
+                    index === activeImage ? 'border-gold-500' : 'border-transparent opacity-70 hover:opacity-100'
+                  }`}
+                >
+                  <img src={productImageUrl(image.storage_path)} alt={image.alt_text || product.name} loading="lazy" decoding="async" width={112} height={128} className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Buy panel */}
+        <div>
+          <p className="eyebrow text-gold-600">{product.theme_line}</p>
+          <h1 className="mt-2 font-heading text-4xl leading-tight text-indigo-800 sm:text-5xl">
+            {product.name}
+          </h1>
+          <p className="mt-4 text-xl">
+            {onSale ? (
+              <>
+                <span className="font-medium text-rust-600">₹{effectivePrice(product).toLocaleString('en-IN')}</span>{' '}
+                <span className="text-indigo-400 line-through">₹{product.price.toLocaleString('en-IN')}</span>{' '}
+                <span className="text-xs font-medium uppercase tracking-widest2 text-green-700">Sale</span>
+              </>
+            ) : (
+              <>
+                <span className="font-medium text-indigo-800">₹{product.price.toLocaleString('en-IN')}</span>{' '}
+                <span className="text-indigo-400 line-through">₹{product.mrp.toLocaleString('en-IN')}</span>{' '}
+                <span className="text-xs text-indigo-400">MRP incl. of taxes</span>
+              </>
+            )}
+          </p>
+          <p className="mt-1 text-sm text-indigo-500">
+            {product.colours && product.colours.length > 0 ? `Colours: ${product.colours.join(', ')}` : `Colour: ${product.colour}`} · {audienceLabel} fit
+          </p>
+          <p className="mt-3 text-sm font-medium" aria-live="polite">
+            {state === 'out_of_stock' && <span className="text-rust-400">Out of stock</span>}
+            {state === 'low_stock' && <span className="text-rust-400">Low stock — order soon</span>}
+            {state === 'in_stock' && <span className="text-indigo-600">In stock</span>}
+          </p>
+
+          {variants.length > 1 && (
+            <fieldset className="mt-6">
+              <legend className="eyebrow mb-2 text-indigo-500">Size</legend>
+              <div className="flex flex-wrap gap-2">
+                {variants.map((v) => (
+                  <button
+                    key={v.id}
+                    onClick={() => v.stock > 0 && (setSize(v.size), setQty(1))}
+                    disabled={v.stock === 0}
+                    aria-pressed={size === v.size}
+                    className={`min-h-[44px] min-w-[56px] border px-3 text-sm transition-colors ${
+                      size === v.size
+                        ? 'border-indigo-700 bg-indigo-700 text-ivory-100'
+                        : v.stock === 0
+                          ? 'cursor-not-allowed border-indigo-700/15 text-indigo-300 line-through'
+                          : 'border-indigo-700/30 text-indigo-700 hover:border-gold-400'
+                    }`}
+                  >
+                    {v.size}
+                  </button>
+                ))}
+              </div>
+              {!canBuy && variants.length > 1 && (
+                <p className="mt-2 text-xs text-rust-400">Please select an available size.</p>
+              )}
+            </fieldset>
+          )}
+
+          <div className="mt-6 flex items-center gap-4">
+            <div className="flex items-center border border-indigo-700/30">
+              <button
+                onClick={() => setQty((q) => Math.max(1, q - 1))}
+                aria-label="Decrease quantity"
+                className="flex h-11 w-11 items-center justify-center text-indigo-700 hover:text-gold-600"
+              >
+                <Minus className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <span className="w-8 text-center text-sm text-indigo-800" aria-live="polite">{qty}</span>
+              <button
+                onClick={() =>
+                  setQty((q) => Math.min(selectedVariant ? Math.max(1, selectedVariant.stock) : 9, q + 1))
+                }
+                aria-label="Increase quantity"
+                className="flex h-11 w-11 items-center justify-center text-indigo-700 hover:text-gold-600"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            {selectedVariant && selectedVariant.stock > 0 && selectedVariant.stock <= 5 && (
+              <p className="text-xs text-rust-400">Only {selectedVariant.stock} left in this size</p>
+            )}
+          </div>
+
+          {/* Buy buttons */}
+          <div className="mt-6 flex flex-col gap-3">
+            {state === 'out_of_stock' ? (
+              <p className="w-full bg-ivory-300 px-4 py-3 text-center text-sm text-indigo-600">
+                Out of stock — back-in-stock alerts will be available soon.
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <button onClick={handleAdd} disabled={!canBuy} className="btn-primary flex-1 disabled:opacity-50">
+                    <ShoppingBag className="h-4 w-4" aria-hidden="true" /> Add to Cart
+                  </button>
+                  <button onClick={handleBuyNow} disabled={!canBuy} className="btn-gold flex-1 disabled:opacity-50">
+                    Buy Now
+                  </button>
+                </div>
+                {paymentSettings?.whatsapp_enabled && paymentSettings?.whatsapp_number && canBuy && (
+                  <a
+                    href={buildWhatsAppChatUrl(
+                      paymentSettings.whatsapp_number,
+                      buildProductWhatsAppMessage(product, selectedVariant.size, qty)
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-outline flex w-full items-center justify-center gap-2 border-green-700/40 text-green-800 hover:border-green-700 hover:bg-green-700 hover:text-white"
+                  >
+                    <MessageCircle className="h-4 w-4" aria-hidden="true" /> Order Directly on WhatsApp
+                  </a>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Pincode check + delivery info */}
+          <div className="mt-6 space-y-3 border-t border-gold-400/30 pt-5 text-sm">
+            <div className="flex items-center gap-2 text-indigo-600">
+              <Truck className="h-4 w-4 text-gold-600" aria-hidden="true" />
+              <span>Fast Pan-India delivery · Free shipping on orders ₹999+.</span>
+            </div>
+            <div className="flex items-center gap-2 text-indigo-600">
+              <RefreshCcw className="h-4 w-4 text-gold-600" aria-hidden="true" />
+              <span>
+                Easy returns &amp; exchanges —{' '}
+                <Link to="/returns" className="underline underline-offset-2 hover:text-gold-600">
+                  view 7-day return policy
+                </Link>
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <MapPin className="h-4 w-4 text-gold-600" aria-hidden="true" />
+              <label htmlFor="pincode" className="sr-only">Check delivery by pincode</label>
+              <input
+                id="pincode"
+                inputMode="numeric"
+                maxLength={6}
+                value={pincode}
+                onChange={(e) => {
+                  setPincode(e.target.value.replace(/[^0-9]/g, ''));
+                  setPincodeMsg(null);
+                }}
+                placeholder="Delivery pincode"
+                className="min-h-[44px] w-40 border border-indigo-700/30 bg-ivory-100 px-3 text-sm text-indigo-800 placeholder:text-indigo-400/70 focus:border-gold-400 focus:outline-none"
+              />
+              <button onClick={checkPincode} className="btn-outline px-4">
+                Check
+              </button>
+            </div>
+            {pincodeMsg && <p className="text-xs text-indigo-500" aria-live="polite">{pincodeMsg}</p>}
+          </div>
+
+          {product.is_demo && (
+            <p className="mt-5 bg-gold-50 px-4 py-3 text-xs leading-relaxed text-indigo-500">
+              {DEMO_NOTE}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Details: story, shloka, fabric */}
+      <div className="container-site grid gap-10 py-10 lg:grid-cols-2 lg:gap-16">
+        <section aria-labelledby="story-heading">
+          <h2 id="story-heading" className="font-heading text-2xl text-indigo-800">The Design</h2>
+          <span className="mt-3 block h-px w-12 bg-gold-400" aria-hidden="true" />
+          <p className="mt-4 text-sm leading-relaxed text-indigo-600">
+            {product.description ?? 'Full description to be added.'}
+          </p>
+          <h3 className="mt-8 font-heading text-xl text-indigo-800">Meaning Behind the Design</h3>
+          <p className="mt-3 text-sm leading-relaxed text-indigo-600">
+            {product.design_story ?? 'Design story to be added — nothing is published until it is verified.'}
+          </p>
+          {product.shloka_text && (
+            <figure className="mt-6 border-l-2 border-gold-400 pl-5">
+              <blockquote>
+                <p className="font-devanagari text-lg leading-relaxed text-indigo-800">{product.shloka_text}</p>
+                {product.shloka_transliteration && (
+                  <p className="mt-2 text-sm italic text-indigo-600">{product.shloka_transliteration}</p>
+                )}
+                {product.shloka_translation && (
+                  <p className="mt-2 text-sm text-indigo-600">{product.shloka_translation}</p>
+                )}
+              </blockquote>
+              {product.shloka_source && (
+                <figcaption className="mt-3 text-xs text-indigo-400">Source: {product.shloka_source}</figcaption>
+              )}
+            </figure>
+          )}
+        </section>
+
+        <section aria-labelledby="specs-heading">
+          <h2 id="specs-heading" className="font-heading text-2xl text-indigo-800">Details & Care</h2>
+          <span className="mt-3 block h-px w-12 bg-gold-400" aria-hidden="true" />
+          <dl className="mt-4 divide-y divide-gold-400/20">
+            {detailRows.map(([k, v]) => (
+              <div key={k} className="flex items-start justify-between gap-6 py-3">
+                <dt className="text-sm font-medium text-indigo-700">{k}</dt>
+                <dd className="text-right text-sm text-indigo-500">{v}</dd>
+              </div>
+            ))}
+            <div className="flex items-start justify-between gap-6 py-3">
+              <dt className="text-sm font-medium text-indigo-700">SKU</dt>
+              <dd className="text-right text-sm text-indigo-500">
+                {selectedVariant ? selectedVariant.sku : variants[0]?.sku ?? '—'}
+              </dd>
+            </div>
+          </dl>
+          <Link
+            to="/size-guide"
+            className="mt-4 inline-flex min-h-[44px] items-center text-sm text-indigo-600 underline underline-offset-4 hover:text-gold-600"
+          >
+            See the Size Guide
+          </Link>
+        </section>
+      </div>
+
+      {/* Reviews — hidden until real ones exist, per spec */}
+      {/* Related products */}
+      {related.length > 0 && (
+        <section className="bg-ivory-100 py-14" aria-labelledby="related-heading">
+          <div className="container-site">
+            <div className="flex items-end justify-between gap-4">
+              <h2 id="related-heading" className="font-heading text-2xl text-indigo-800 sm:text-3xl">
+                You may also like
+              </h2>
+              {category && (
+                <Link
+                  to={`/shop/category/${category.slug}`}
+                  className="hidden min-h-[44px] items-center text-sm font-medium text-indigo-700 underline-offset-4 hover:text-gold-600 hover:underline sm:inline-flex"
+                >
+                  View all {category.label}
+                </Link>
+              )}
+            </div>
+            <div className="mt-8">
+              <ProductCarousel products={related} />
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Sticky mobile buy bar */}
+      {state !== 'out_of_stock' && (
+        <div className="fixed inset-x-0 bottom-[56px] z-40 border-t border-gold-400/40 bg-ivory-100/95 px-4 py-3 backdrop-blur lg:hidden">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-heading text-base text-indigo-800">{product.name}</p>
+              <p className="text-sm font-medium text-indigo-700">
+                ₹{effectivePrice(product).toLocaleString('en-IN')}
+                {size && <span className="ml-2 text-xs text-indigo-400">Size {size}</span>}
+              </p>
+            </div>
+            <button onClick={handleAdd} disabled={!canBuy} className="btn-primary shrink-0 px-5 disabled:opacity-50">
+              <ShoppingBag className="h-4 w-4" aria-hidden="true" /> Add
+            </button>
+            <button onClick={handleBuyNow} disabled={!canBuy} className="btn-gold shrink-0 px-5 disabled:opacity-50">Buy</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

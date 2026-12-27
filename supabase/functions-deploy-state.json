@@ -1,0 +1,13 @@
+{
+  "projectId": "73909083",
+  "functions": {
+    "notify-dispatch": {
+      "hasChanged": false,
+      "hash": "e395a60d5b5170eebe757ef9aaa2581b01c217be91c189a8b30408c5e8ccf1cb"
+    },
+    "order-lookup": {
+      "hasChanged": false,
+      "hash": "d8d1a589038cae5fa20eccc8606d75ac647b405f5f01e7f1b11b3fc2b141670b"
+    }
+  }
+}

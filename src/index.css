@@ -1,0 +1,89 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --theme-ivory: 255 249 241;
+    --theme-ivory-50: 255 252 248;
+    --theme-ivory-100: 255 249 241;
+    --theme-cream: 243 233 217;
+    --theme-cream-300: 236 220 198;
+    --theme-cream-400: 222 199 168;
+    --theme-cream-500: 198 170 132;
+    --theme-cream-600: 164 132 91;
+    --theme-maroon: 100 21 47;
+    --theme-maroon-50: 252 243 246;
+    --theme-maroon-100: 246 222 231;
+    --theme-maroon-200: 231 185 201;
+    --theme-maroon-300: 204 133 157;
+    --theme-maroon-400: 172 82 113;
+    --theme-maroon-500: 137 48 79;
+    --theme-maroon-600: 116 28 58;
+    --theme-maroon-700: 100 21 47;
+    --theme-maroon-800: 76 15 35;
+    --theme-maroon-900: 49 10 24;
+    --theme-gold: 198 161 91;
+    --theme-gold-50: 252 248 237;
+    --theme-gold-100: 247 237 207;
+    --theme-gold-200: 235 214 161;
+    --theme-gold-300: 218 188 125;
+    --theme-gold-400: 198 161 91;
+    --theme-gold-500: 161 124 59;
+    --theme-gold-600: 126 91 31;
+    --theme-gold-700: 101 70 23;
+    --theme-gold-800: 75 52 18;
+    --theme-gold-900: 49 34 12;
+    --theme-pink: 217 138 155;
+    --theme-pink-50: 253 244 246;
+    --theme-pink-100: 249 226 232;
+    --theme-pink-200: 239 190 202;
+    --theme-pink-300: 226 157 174;
+    --theme-pink-400: 183 76 101;
+    --theme-pink-500: 157 57 82;
+    --theme-pink-600: 126 40 62;
+    --theme-pink-700: 101 30 49;
+    --theme-pink-800: 73 22 36;
+    --theme-pink-deep: 126 40 62;
+    --theme-peacock: 22 60 72;
+    --theme-pitambar: 233 185 73;
+    --theme-ink: 44 32 36;
+    --theme-muted: 117 101 106;
+  }
+
+  html { scroll-behavior: smooth; }
+  body {
+    @apply bg-ivory-200 text-indigo-700 font-body antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2, h3, h4 { @apply font-heading font-semibold tracking-tight; }
+  ::selection { @apply bg-pink-200 text-indigo-800; }
+  :focus-visible { outline: 2px solid rgb(var(--theme-gold-600)); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .container-site { @apply mx-auto w-full max-w-site px-4 sm:px-6 lg:px-10; }
+  .btn { @apply inline-flex min-h-[44px] items-center justify-center gap-2 px-6 text-sm font-medium tracking-wide transition-colors duration-300 disabled:cursor-not-allowed disabled:opacity-60; }
+  .btn-primary { @apply btn bg-indigo-700 text-ivory-100 hover:bg-indigo-800; }
+  .btn-gold { @apply btn bg-gold-400 text-indigo-900 hover:bg-gold-300; }
+  .btn-outline { @apply btn border border-indigo-700/40 bg-transparent text-indigo-700 hover:border-indigo-700 hover:bg-indigo-700 hover:text-ivory-100; }
+  .btn-ghost-light { @apply btn border border-ivory-200/50 bg-transparent text-ivory-100 hover:bg-ivory-100/10; }
+  .divider-gold { @apply mx-auto h-px w-16 bg-gold-400; }
+  .eyebrow { @apply text-xs font-medium uppercase tracking-widest2; }
+  .card { @apply bg-ivory-100 shadow-[0_1px_2px_rgba(100,21,47,0.06),0_8px_24px_rgba(100,21,47,0.07)]; }
+  .arch-frame { @apply rounded-t-[38%] border border-gold-400/70 bg-cream-300 p-2 shadow-[0_12px_40px_rgba(100,21,47,0.12)]; }
+  .arch-frame > img { @apply h-full w-full rounded-t-[38%] object-cover; }
+  .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+}
+
+@layer utilities { .text-balance { text-wrap: balance; } }
