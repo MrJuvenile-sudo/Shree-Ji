@@ -41,6 +41,7 @@ export default function HomePage() {
   const [verses, setVerses] = useState<Record<'hero_verse' | 'story_verse' | 'vrindavan_verse', Verse | null> | null>(null);
   const [divineNames, setDivineNames] = useState<DivineName[]>([]);
   const [media, setMedia] = useState<Partial<Record<MediaSlot, { slot_key: MediaSlot; storage_path: string; alt_text: string }>>>({});
+  const [mediaLoaded, setMediaLoaded] = useState(false);
   const [homeContent, setHomeContent] = useState<HomepageContent | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [newsletterEmail, setNewsletterEmail] = useState('');
@@ -70,9 +71,13 @@ export default function HomePage() {
           if (url) resolved[asset.slot_key] = { ...asset, storage_path: url };
         }
         setMedia(resolved);
+        setMediaLoaded(true);
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Could not load products.');
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : 'Could not load products.');
+          setMediaLoaded(true);
+        }
       });
     return () => { cancelled = true; };
   }, []);
@@ -163,7 +168,17 @@ export default function HomePage() {
     <div className="animate-fade-in">
       {when(show?.hero, <section className="relative overflow-hidden bg-indigo-800" aria-label="Welcome">
         <div className="absolute inset-0" aria-hidden="true">
-          <img src={media.home_hero?.storage_path ?? IMAGES.radhaKrishna} alt="" width={1600} height={2000} fetchPriority="high" loading="eager" className="h-full w-full object-cover object-center opacity-40 animate-gentle-zoom" />
+          {(media.home_hero?.storage_path || mediaLoaded) && (
+            <img
+              src={media.home_hero?.storage_path ?? IMAGES.radhaKrishna}
+              alt=""
+              width={1600}
+              height={2000}
+              fetchPriority="high"
+              loading="eager"
+              className="h-full w-full object-cover object-center opacity-40 animate-gentle-zoom"
+            />
+          )}
           <div className="absolute inset-0 bg-gradient-to-b from-indigo-900/70 via-indigo-800/40 to-indigo-900/80" />
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(49,10,24,0.5)_100%)]" />
         </div>
@@ -212,7 +227,11 @@ export default function HomePage() {
             <Reveal key={card.to} delay={index * 90}>
             <Link to={card.to} className="group block">
               <div className="arch-frame aspect-[0.78] overflow-hidden p-1.5 transition-transform duration-500 group-hover:-translate-y-1">
-                <img src={media[slotKey]?.storage_path ?? card.img} alt={media[slotKey]?.alt_text || `${label} collection`} loading="lazy" decoding="async" width={800} height={1026} className="h-full w-full rounded-t-[38%] object-cover" />
+                {(media[slotKey]?.storage_path || mediaLoaded) ? (
+                  <img src={media[slotKey]?.storage_path ?? card.img} alt={media[slotKey]?.alt_text || `${label} collection`} loading="lazy" decoding="async" width={800} height={1026} className="h-full w-full rounded-t-[38%] object-cover" />
+                ) : (
+                  <div className="h-full w-full animate-pulse rounded-t-[38%] bg-ivory-300" aria-hidden="true" />
+                )}
               </div>
               <div className="pt-4">
                 <h3 className="font-heading text-2xl text-indigo-800">{label}</h3>
@@ -334,7 +353,11 @@ export default function HomePage() {
             <Reveal key={style.eyebrow} delay={index * 110}>
             <Link to={style.to} className="group block border border-gold-400/40 bg-cream-200 p-3 transition-transform duration-500 hover:-translate-y-1">
               <div className="relative aspect-[4/5] overflow-hidden bg-cream-300">
-                <img src={media[style.slot]?.storage_path ?? style.image} alt={media[style.slot]?.alt_text || `${card.title} — artwork`} loading="lazy" decoding="async" width={800} height={1000} className="h-full w-full object-cover grayscale-[15%] transition-transform duration-700 group-hover:scale-[1.03]" />
+                {(media[style.slot]?.storage_path || mediaLoaded) ? (
+                  <img src={media[style.slot]?.storage_path ?? style.image} alt={media[style.slot]?.alt_text || `${card.title} — artwork`} loading="lazy" decoding="async" width={800} height={1000} className="h-full w-full object-cover grayscale-[15%] transition-transform duration-700 group-hover:scale-[1.03]" />
+                ) : (
+                  <div className="h-full w-full animate-pulse bg-ivory-300" aria-hidden="true" />
+                )}
                 <span className="pointer-events-none absolute bottom-3 right-3 flex h-10 w-10 items-center justify-center rounded-full bg-indigo-800/90 text-ivory-100 transition-colors group-hover:bg-pink-500"><ArrowUpRight className="h-4 w-4" aria-hidden="true" /></span>
               </div>
               <div className="px-2 pb-3 pt-5">
@@ -351,7 +374,7 @@ export default function HomePage() {
       </section>)}
 
       {when(show?.trending_vrindavan, <section className="relative overflow-hidden bg-peacock" aria-labelledby="vrindavan-heading">
-        <div className="absolute inset-0 opacity-20" aria-hidden="true"><img src={media.vrindavan_banner?.storage_path ?? IMAGES.vrindavanArch} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" /></div>
+        <div className="absolute inset-0 opacity-20" aria-hidden="true">{(media.vrindavan_banner?.storage_path || mediaLoaded) && <img src={media.vrindavan_banner?.storage_path ?? IMAGES.vrindavanArch} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />}</div>
         <div className="absolute inset-0 bg-gradient-to-br from-peacock via-peacock/95 to-indigo-900/95" aria-hidden="true" />
         <div className="container-site relative py-16 sm:py-24">
           <div className="grid items-center gap-10 lg:grid-cols-[0.78fr_1.22fr] lg:gap-14">
@@ -410,7 +433,7 @@ export default function HomePage() {
       {when(show?.story_section, <section className="container-site py-16 sm:py-24" aria-labelledby="meaning-heading">
         <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
           <Reveal>
-          <div className="arch-frame mx-auto w-full max-w-md aspect-[0.8] p-2"><img src={media.story_image?.storage_path ?? IMAGES.radhaKrishna2} alt={media.story_image?.alt_text || 'Devotional artwork'} loading="lazy" decoding="async" width={800} height={1000} className="h-full w-full rounded-t-[38%] object-cover" /><span className="absolute" /></div>
+          <div className="arch-frame mx-auto w-full max-w-md aspect-[0.8] p-2">{(media.story_image?.storage_path || mediaLoaded) ? <img src={media.story_image?.storage_path ?? IMAGES.radhaKrishna2} alt={media.story_image?.alt_text || 'Devotional artwork'} loading="lazy" decoding="async" width={800} height={1000} className="h-full w-full rounded-t-[38%] object-cover" /> : <div className="h-full w-full animate-pulse rounded-t-[38%] bg-ivory-300" aria-hidden="true" />}<span className="absolute" /></div>
           </Reveal>
           <Reveal delay={140}>
           <div><SectionHeading eyebrow="Story behind every design" title="Every print begins with a prayer" align="left" /><figure className="mt-6 border-l-2 border-gold-400 pl-6"><blockquote className="space-y-2"><p className="eyebrow text-indigo-500">Shloka · {verses?.story_verse?.source_text ?? 'Bhagavad Gita 2.22'}</p><p className="font-devanagari text-xl leading-relaxed text-indigo-800">{verses?.story_verse?.sanskrit_text ?? 'वासांसि जीर्णानि यथा विहाय नवानि गृह्णाति नरोऽपराणि ।'}</p><p className="font-heading text-lg italic leading-relaxed text-indigo-600">{verses?.story_verse?.translation ? `“${verses.story_verse.translation}”` : '“As a person sets aside worn-out garments and puts on new ones — so the soul takes up fresh bodies, leaving the old behind.”'}</p><figcaption className="mt-3 text-xs text-indigo-500">Source: {verses?.story_verse?.source_text ?? 'Bhagavad Gita, Chapter 2, Verse 22'}</figcaption></blockquote></figure><Link to="/shop" className="btn-outline mt-8">Discover the designs</Link></div>
