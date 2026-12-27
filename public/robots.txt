@@ -11,4 +11,4 @@ Disallow: /pay/
 Disallow: /track-order
 Disallow: /wishlist
 
-Sitemap: https://devotional-fashion-e-qdk7.bolt.host/sitemap.xml
+Sitemap: https://shreeji-alpha.vercel.app/sitemap.xml
