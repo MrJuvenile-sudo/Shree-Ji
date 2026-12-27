@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowLeft,
   ArrowRight,
   BellRing,
   Boxes,
@@ -9,6 +10,7 @@ import {
   Image as ImageIcon,
   LayoutDashboard,
   LayoutGrid,
+  Lock,
   LogOut,
   PackageCheck,
   PartyPopper,
@@ -196,13 +198,38 @@ function AdminLoading() {
 
 function AdminAuth() {
   return (
-    <div className="min-h-screen bg-indigo-900 py-10">
-      <div className="mx-auto max-w-md px-4 text-center">
-        <Logo variant="light" className="mx-auto" />
-        <p className="mt-6 text-xs font-semibold uppercase tracking-widest2 text-gold-300">Private workspace</p>
-        <p className="mt-2 text-sm text-ivory-200/75">Sign in with an approved SHREEJI staff account to continue.</p>
+    <div className="flex min-h-screen flex-col justify-between bg-gradient-to-br from-indigo-950 via-indigo-900 to-peacock px-4 py-8 sm:py-12">
+      <div className="mx-auto w-full max-w-md">
+        <Link
+          to="/"
+          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-ivory-200/80 transition-colors hover:text-gold-300"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Back to Storefront
+        </Link>
       </div>
-      <div className="mx-auto mt-6 max-w-md border border-gold-400/35 bg-ivory-100 p-6 shadow-lg sm:p-8"><AuthForm /></div>
+
+      <div className="mx-auto my-6 w-full max-w-md">
+        <div className="text-center">
+          <Logo variant="light" className="mx-auto" />
+          <div className="mt-5 inline-flex items-center gap-1.5 rounded-full border border-gold-400/35 bg-gold-400/15 px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-widest2 text-gold-300">
+            <Lock className="h-3 w-3" aria-hidden="true" /> Operations Portal
+          </div>
+          <h1 className="mt-3 font-heading text-2xl font-bold text-ivory-100 sm:text-3xl">
+            Admin &amp; Staff Sign In
+          </h1>
+          <p className="mt-1.5 text-xs text-ivory-200/75 sm:text-sm">
+            Sign in with an approved SHREEJI owner or staff account to manage orders, products, and payments.
+          </p>
+        </div>
+
+        <div className="mt-6 border border-gold-400/40 bg-ivory-100 p-6 shadow-2xl sm:p-8">
+          <AuthForm context="admin" />
+        </div>
+      </div>
+
+      <p className="text-center text-[0.68rem] text-ivory-200/50">
+        SHREEJI Operations · Role-based access protected by Supabase RLS
+      </p>
     </div>
   );
 }

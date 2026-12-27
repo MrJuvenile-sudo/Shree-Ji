@@ -152,6 +152,23 @@ export default function CartPage() {
           <div className="border border-gold-400/30 bg-ivory-100 p-6 lg:sticky lg:top-32">
             <h2 className="font-heading text-2xl text-indigo-800">Order Summary</h2>
             <span className="mt-3 block h-px w-12 bg-gold-400" aria-hidden="true" />
+            <div className="mt-4 border border-gold-400/30 bg-cream-200/60 p-3 text-xs">
+              {totals.subtotal >= FREE_SHIPPING_THRESHOLD ? (
+                <p className="font-semibold text-green-800">You&apos;ve unlocked FREE Pan-India delivery!</p>
+              ) : (
+                <>
+                  <p className="text-indigo-700">
+                    Add <span className="font-semibold text-indigo-900">₹{(FREE_SHIPPING_THRESHOLD - totals.subtotal).toLocaleString('en-IN')}</span> more for <span className="font-semibold text-green-800">FREE delivery</span>
+                  </p>
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-ivory-300">
+                    <div
+                      className="h-full bg-gold-500 transition-all duration-300"
+                      style={{ width: `${Math.min(100, Math.round((totals.subtotal / FREE_SHIPPING_THRESHOLD) * 100))}%` }}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
             <dl className="mt-5 space-y-2.5 text-sm">
               <div className="flex justify-between text-indigo-600">
                 <dt>Subtotal</dt>

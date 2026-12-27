@@ -549,7 +549,7 @@ function AuthPanel() {
   );
 }
 
-export function AuthForm() {
+export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } = {}) {
   const paymentSettings = usePaymentSettings();
   const [mode, setMode] = useState<'signin' | 'signup' | 'otp' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
@@ -754,7 +754,7 @@ export function AuthForm() {
           {oauthBusy ? 'Connecting to Google…' : 'Continue with Google'}
         </button>
 
-        {waSupportUrl && (
+        {context === 'store' && waSupportUrl && (
           <a
             href={waSupportUrl}
             target="_blank"

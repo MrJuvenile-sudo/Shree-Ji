@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronRight, Minus, Plus, ShoppingBag, RefreshCcw, Truck, MapPin, MessageCircle } from 'lucide-react';
+import { ChevronRight, Minus, Plus, ShoppingBag, RefreshCcw, Truck, MapPin, MessageCircle, ShieldCheck } from 'lucide-react';
 import { usePaymentSettings } from '@/lib/settings';
 import { buildProductWhatsAppMessage, buildWhatsAppChatUrl } from '@/lib/whatsapp';
 import {
@@ -397,6 +397,10 @@ export default function ProductDetailPage() {
 
           {/* Pincode check + delivery info */}
           <div className="mt-6 space-y-3 border-t border-gold-400/30 pt-5 text-sm">
+            <div className="flex items-center gap-2 rounded-sm border border-gold-400/25 bg-cream-200/50 px-3 py-2 text-xs font-medium text-indigo-800">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-green-700" aria-hidden="true" />
+              <span>100% Secure Checkout · UPI, WhatsApp Order &amp; COD Available</span>
+            </div>
             <div className="flex items-center gap-2 text-indigo-600">
               <Truck className="h-4 w-4 text-gold-600" aria-hidden="true" />
               <span>Fast Pan-India delivery · Free shipping on orders ₹999+.</span>
