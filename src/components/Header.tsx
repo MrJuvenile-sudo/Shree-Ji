@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Search, Heart, ShoppingBag, User, Menu, X, ChevronDown, ArrowUpRight, TrendingUp } from 'lucide-react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Search, Heart, ShoppingBag, User, Menu, X, ChevronDown, ArrowUpRight, TrendingUp, Package } from 'lucide-react';
 import Logo, { SocialIcons } from '@/components/Logo';
 import { IMAGES } from '@/data/images';
 import SearchOverlay from '@/components/SearchOverlay';
@@ -36,6 +36,7 @@ type OpenMenu = 'shop' | 'vrindavan' | null;
 
 export default function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
+  const [headerQuery, setHeaderQuery] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileShopOpen, setMobileShopOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -44,6 +45,7 @@ export default function Header() {
   const [menuCategories, setMenuCategories] = useState<Category[]>([]);
   const settings = useSiteSettings();
   const location = useLocation();
+  const navigate = useNavigate();
   const { count, wishlist, setCartOpen } = useStore();
   const navRef = useRef<HTMLDivElement | null>(null);
 
@@ -166,108 +168,113 @@ export default function Header() {
       <header
         className={`sticky top-0 z-50 border-b transition-all duration-300 ${
           scrolled
-            ? 'border-gold-400/30 bg-ivory-100/95 shadow-[0_2px_16px_rgba(23,38,75,0.08)] backdrop-blur'
-            : 'border-transparent bg-ivory-100'
+            ? 'border-gold-400/35 bg-ivory-100/98 shadow-[0_4px_20px_rgba(49,10,24,0.10)] backdrop-blur'
+            : 'border-gold-400/20 bg-ivory-100'
         }`}
       >
-        {/* Social row */}
-        {settings?.visibility?.footer_social !== false && (
-        <div className="hidden lg:block">
-          <div className="container-site flex items-center justify-between py-1.5">
-            <SocialIcons links={settings?.social} />
-            <div className="flex items-center gap-5">
-              <Link
-                to="/account/orders"
-                className="min-h-[32px] text-xs font-medium tracking-wide text-indigo-600 underline-offset-4 hover:text-gold-600 hover:underline"
-              >
-                My Orders
-              </Link>
-              <Link
-                to="/track-order"
-                className="min-h-[32px] text-xs font-medium tracking-wide text-indigo-600 underline-offset-4 hover:text-gold-600 hover:underline"
-              >
-                Track Order
-              </Link>
-            </div>
-          </div>
-        </div>
-        )}
-        <div className="divider-gold opacity-40 hidden lg:block" />
-
-        {/* Main header row */}
-        <div ref={navRef} className="container-site relative flex items-center justify-between gap-2 py-2 sm:py-3">
-          {/* Mobile menu button + desktop nav */}
-          <div className="flex min-w-0 flex-1 items-center lg:flex-none">
+        {/* Main header row — Amazon / Flipkart style */}
+        <div ref={navRef} className="container-site relative flex items-center justify-between gap-3 py-2 lg:gap-6 lg:py-2.5">
+          {/* Mobile menu button + Logo */}
+          <div className="flex items-center gap-1 lg:hidden">
             <button
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open menu"
               aria-expanded={mobileMenuOpen}
-              className="flex h-11 w-11 shrink-0 items-center justify-center text-indigo-700 hover:text-pink-600 lg:hidden"
+              className="flex h-11 w-11 shrink-0 items-center justify-center text-indigo-800 hover:text-pink-600"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
-
-            <nav className="hidden items-center gap-4 whitespace-nowrap xl:gap-6 lg:flex" aria-label="Primary">
-              <NavLink to="/" className={navLinkClass} end>
-                Home
-              </NavLink>
-
-              {/* Shop dropdown — state-driven, hover + click */}
-              <div
-                className="relative"
-                onMouseEnter={() => openWithHover('shop')}
-                onMouseLeave={closeWithDelay}
-              >
-                <button
-                  className={`relative flex min-h-[44px] items-center gap-1 text-sm font-medium tracking-wide transition-colors duration-300 after:absolute after:bottom-[6px] after:left-0 after:right-0 after:h-px after:bg-gold-500 after:transition-all after:duration-300 ${
-                    openMenu === 'shop' ? 'text-gold-600' : 'text-indigo-700 hover:text-gold-600 focus:text-gold-600'
-                  }`}
-                  aria-haspopup="true"
-                  aria-expanded={openMenu === 'shop'}
-                  onClick={() => setOpenMenu(openMenu === 'shop' ? null : 'shop')}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') setOpenMenu(openMenu === 'shop' ? null : 'shop');
-                  }}
-                >
-                  Shop
-                  <ChevronDown className={`h-3.5 transition-transform duration-300 ${openMenu === 'shop' ? 'rotate-180' : ''}`} aria-hidden="true" />
-                </button>
-
-              </div>
-
-              {/* Vrindavan dropdown — label opens the page, chevron opens trending panel */}
-              <div
-                className="relative"
-                onMouseEnter={() => openWithHover('vrindavan')}
-                onMouseLeave={closeWithDelay}
-              >
-                <div className="flex items-center">
-                  <NavLink to="/collections/vrindavan" className={navLinkClass}>
-                    Vrindavan
-                  </NavLink>
-                  <button
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setOpenMenu(openMenu === 'vrindavan' ? null : 'vrindavan');
-                    }}
-                    aria-expanded={openMenu === 'vrindavan'}
-                    aria-label="Preview trending Vrindavan designs"
-                    className="flex min-h-[44px] items-center px-1 text-indigo-700 transition-colors duration-300 hover:text-gold-600"
-                  >
-                    <ChevronDown className={`h-3.5 transition-transform duration-300 ${openMenu === 'vrindavan' ? 'rotate-180' : ''}`} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-
-              <NavLink to="/about" className={navLinkClass}>
-                About
-              </NavLink>
-            </nav>
           </div>
 
+          <div className="flex shrink-0 items-center">
+            <Logo className="max-w-[125px] sm:max-w-[150px] lg:max-w-[140px]" />
+          </div>
+
+          {/* Desktop center inline Search Bar */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const q = headerQuery.trim();
+              if (q) navigate(`/search?q=${encodeURIComponent(q)}`);
+              else setSearchOpen(true);
+            }}
+            className="hidden max-w-2xl flex-1 items-center overflow-hidden rounded-md border border-indigo-700/25 bg-white shadow-xs focus-within:border-gold-500 focus-within:ring-1 focus-within:ring-gold-400 lg:flex"
+            role="search"
+          >
+            <input
+              type="search"
+              value={headerQuery}
+              onChange={(e) => setHeaderQuery(e.target.value)}
+              placeholder="Search SHREEJI for T-Shirts, Oversized, Hoodies, Bags…"
+              aria-label="Search products"
+              className="h-10 w-full bg-transparent px-4 text-sm text-indigo-900 placeholder:text-indigo-400 focus:outline-none"
+            />
+            <button
+              type="submit"
+              aria-label="Search"
+              className="flex h-10 shrink-0 items-center justify-center bg-gold-400 px-4 text-indigo-900 transition-colors hover:bg-gold-300"
+            >
+              <Search className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </form>
+
+          {/* Right Utility Actions */}
+          <div className="flex items-center gap-1 lg:gap-4">
+            <Link
+              to="/account"
+              aria-label="Account"
+              className="hidden items-center gap-2 rounded-sm px-2 py-1.5 text-indigo-800 transition-colors hover:bg-cream-200/70 hover:text-indigo-950 lg:flex"
+            >
+              <User className="h-5 w-5 text-indigo-700" aria-hidden="true" />
+              <span className="leading-tight">
+                <span className="block text-[0.65rem] text-indigo-500">Hello, Devotee</span>
+                <span className="block text-xs font-semibold">Account</span>
+              </span>
+            </Link>
+
+            <Link
+              to="/account/orders"
+              aria-label="My Orders"
+              className="hidden items-center gap-1.5 rounded-sm px-2 py-1.5 text-indigo-800 transition-colors hover:bg-cream-200/70 hover:text-indigo-950 lg:flex"
+            >
+              <Package className="h-5 w-5 text-indigo-700" aria-hidden="true" />
+              <span className="leading-tight">
+                <span className="block text-[0.65rem] text-indigo-500">Returns &amp;</span>
+                <span className="block text-xs font-semibold">Orders</span>
+              </span>
+            </Link>
+
+            <Link
+              to="/wishlist"
+              aria-label={`Wishlist, ${wishlist.length} item${wishlist.length === 1 ? '' : 's'}`}
+              className="relative flex h-11 w-11 items-center justify-center rounded-sm text-indigo-800 transition-colors hover:bg-cream-200/70 lg:h-10 lg:w-auto lg:gap-1.5 lg:px-2.5"
+            >
+              <Heart className="h-5 w-5" aria-hidden="true" />
+              <span className="hidden text-xs font-semibold lg:inline">Wishlist</span>
+              {wishlist.length > 0 && (
+                <span className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-pink-600 px-1 text-[0.6rem] font-semibold tabular-nums text-white lg:static">
+                  {wishlist.length > 9 ? '9+' : wishlist.length}
+                </span>
+              )}
+            </Link>
+
+            <button
+              onClick={() => setCartOpen(true)}
+              aria-label={`Cart, ${count} item${count === 1 ? '' : 's'}`}
+              className="relative hidden items-center gap-1.5 rounded-sm px-2.5 py-2 text-indigo-900 transition-colors hover:bg-cream-200/70 lg:flex"
+            >
+              <ShoppingBag className="h-5 w-5 text-indigo-800" aria-hidden="true" />
+              <span className="text-xs font-semibold">Cart</span>
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-gold-400 px-1.5 text-[0.68rem] font-bold tabular-nums text-indigo-900">
+                {count > 9 ? '9+' : count}
+              </span>
+            </button>
+          </div>
+
+          {/* Dropdown panels (Shop & Vrindavan) */}
           {openMenu === 'vrindavan' && settings?.visibility?.trending_vrindavan !== false && (
             <div
-              className="absolute left-1/2 top-full z-70 hidden w-[min(680px,calc(100vw-32px))] -translate-x-1/2 pt-3 lg:block"
+              className="absolute left-1/2 top-full z-70 hidden w-[min(680px,calc(100vw-32px))] -translate-x-1/2 pt-11 lg:block"
               onMouseEnter={() => openWithHover('vrindavan')}
               onMouseLeave={closeWithDelay}
             >
@@ -287,7 +294,7 @@ export default function Header() {
           )}
 
           {openMenu === 'shop' && (
-            <div className={`${dropdownWrap} hidden lg:block`} onMouseEnter={() => openWithHover('shop')} onMouseLeave={closeWithDelay}>
+            <div className={`${dropdownWrap} hidden pt-11 lg:block`} onMouseEnter={() => openWithHover('shop')} onMouseLeave={closeWithDelay}>
               <div className={dropdownPanel}>
                 <div className="p-4 sm:p-6">
                   <p className="eyebrow text-gold-600">Shop by piece</p>
@@ -344,67 +351,105 @@ export default function Header() {
               </div>
             </div>
           )}
+        </div>
 
-          {/* Logo */}
-          <div className="relative z-10 flex shrink-0 justify-center lg:absolute lg:left-1/2 lg:top-1/2 lg:-translate-x-1/2 lg:-translate-y-1/2">
-            <Logo className="max-w-[140px] sm:max-w-[180px] lg:max-w-[210px]" />
-          </div>
+        {/* Desktop Secondary Category Bar — Amazon/Flipkart style */}
+        <div className="hidden bg-indigo-900 text-ivory-100 lg:block">
+          <div className="container-site flex h-10 items-center justify-between gap-4 text-xs font-medium">
+            <nav className="flex items-center gap-5" aria-label="Primary categories">
+              <div
+                className="relative"
+                onMouseEnter={() => openWithHover('shop')}
+                onMouseLeave={closeWithDelay}
+              >
+                <button
+                  onClick={() => setOpenMenu(openMenu === 'shop' ? null : 'shop')}
+                  aria-haspopup="true"
+                  aria-expanded={openMenu === 'shop'}
+                  className="inline-flex h-10 items-center gap-1 text-ivory-100 transition-colors hover:text-gold-300"
+                >
+                  <Menu className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Shop All</span>
+                  <ChevronDown className={`h-3 w-3 transition-transform ${openMenu === 'shop' ? 'rotate-180' : ''}`} aria-hidden="true" />
+                </button>
+              </div>
+              {SHOP_LINKS.slice(1).map((l) => (
+                <NavLink
+                  key={l.to}
+                  to={l.to}
+                  className={({ isActive }) =>
+                    `whitespace-nowrap transition-colors ${isActive ? 'text-gold-300 font-semibold' : 'text-ivory-200/90 hover:text-gold-300'}`
+                  }
+                >
+                  {l.label}
+                </NavLink>
+              ))}
+              <div
+                className="relative flex items-center"
+                onMouseEnter={() => openWithHover('vrindavan')}
+                onMouseLeave={closeWithDelay}
+              >
+                <NavLink
+                  to="/collections/vrindavan"
+                  className={({ isActive }) =>
+                    `whitespace-nowrap transition-colors ${isActive ? 'text-gold-300 font-semibold' : 'text-ivory-200/90 hover:text-gold-300'}`
+                  }
+                >
+                  Vrindavan
+                </NavLink>
+                <button
+                  onClick={() => setOpenMenu(openMenu === 'vrindavan' ? null : 'vrindavan')}
+                  aria-label="Preview trending Vrindavan designs"
+                  className="ml-0.5 text-ivory-200/80 hover:text-gold-300"
+                >
+                  <ChevronDown className={`h-3 w-3 transition-transform ${openMenu === 'vrindavan' ? 'rotate-180' : ''}`} aria-hidden="true" />
+                </button>
+              </div>
+              <NavLink
+                to="/customize"
+                className={({ isActive }) =>
+                  `whitespace-nowrap transition-colors ${isActive ? 'text-gold-300 font-semibold' : 'text-gold-300/90 hover:text-gold-200'}`
+                }
+              >
+                Design Your Own
+              </NavLink>
+              <NavLink
+                to="/track-order"
+                className={({ isActive }) =>
+                  `whitespace-nowrap transition-colors ${isActive ? 'text-gold-300 font-semibold' : 'text-ivory-200/90 hover:text-gold-300'}`
+                }
+              >
+                Track Order
+              </NavLink>
+              <NavLink
+                to="/about"
+                className={({ isActive }) =>
+                  `whitespace-nowrap transition-colors ${isActive ? 'text-gold-300 font-semibold' : 'text-ivory-200/90 hover:text-gold-300'}`
+                }
+              >
+                About
+              </NavLink>
+            </nav>
 
-          {/* Right icons */}
-          <div className="flex flex-1 items-center justify-end gap-0.5 lg:flex-none">
-            <button
-              onClick={() => setSearchOpen(true)}
-              aria-label="Search"
-              className="hidden h-11 w-11 items-center justify-center text-indigo-700 transition-colors hover:text-pink-600 lg:flex"
-            >
-              <Search className="h-5 w-5" aria-hidden="true" />
-            </button>
-            <Link
-              to="/account"
-              aria-label="Account"
-              className="hidden h-11 w-11 items-center justify-center text-indigo-700 transition-colors hover:text-gold-600 sm:flex"
-            >
-              <User className="h-5 w-5" aria-hidden="true" />
-            </Link>
-            <Link
-              to="/wishlist"
-              aria-label={`Wishlist, ${wishlist.length} item${wishlist.length === 1 ? '' : 's'}`}
-              className="relative flex h-11 w-11 items-center justify-center text-indigo-700 transition-colors hover:text-gold-600"
-            >
-              <Heart className="h-5 w-5" aria-hidden="true" />
-              {wishlist.length > 0 && (
-                <span className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-pink-600 px-1 text-[0.6rem] font-semibold tabular-nums text-white">
-                  {wishlist.length > 9 ? '9+' : wishlist.length}
-                </span>
-              )}
-            </Link>
-            <button
-              onClick={() => setCartOpen(true)}
-              aria-label={`Cart, ${count} item${count === 1 ? '' : 's'}`}
-              className="relative hidden h-11 w-11 items-center justify-center text-indigo-700 transition-colors hover:text-gold-600 lg:flex"
-            >
-              <ShoppingBag className="h-5 w-5" aria-hidden="true" />
-              {count > 0 && (
-                <span className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-gold-400 px-1 text-[0.62rem] font-semibold tabular-nums text-indigo-900">
-                  {count > 9 ? '9+' : count}
-                </span>
-              )}
-            </button>
+            {settings?.visibility?.footer_social !== false && (
+              <div className="hidden xl:block">
+                <SocialIcons variant="light" links={settings?.social} />
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Industry-standard full-width mobile search bar */}
+        {/* Mobile full-width search bar */}
         <div className="container-site pb-2.5 lg:hidden">
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="flex min-h-[40px] w-full items-center gap-2.5 rounded-sm border border-indigo-700/20 bg-cream-200/75 px-3.5 text-left text-xs text-indigo-500 transition-colors hover:border-gold-400"
+            className="flex min-h-[40px] w-full items-center gap-2.5 rounded-md border border-indigo-700/20 bg-white px-3.5 text-left text-xs text-indigo-500 shadow-xs transition-colors hover:border-gold-400"
           >
             <Search className="h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />
             <span className="truncate">Search T-Shirts, Hoodies, Vrindavan collection…</span>
           </button>
         </div>
-        <div className="h-[2px] w-full bg-gradient-to-r from-transparent via-gold-400/60 to-transparent" aria-hidden="true" />
       </header>
 
       {/* Mobile menu */}
