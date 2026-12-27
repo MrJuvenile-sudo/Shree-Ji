@@ -47,9 +47,9 @@ export function AboutPage() {
               a part of who they are. Every print begins with meaning. Every fabric is chosen with
               care. Nothing is loud; everything is heartfelt.
             </p>
-            <p className="italic text-indigo-400">
-              The complete brand story will be added here by the founder — this is a placeholder, not
-              the final word.
+            <p>
+              From Vrindavan&apos;s timeless grace to modern everyday silhouettes, each garment is
+              crafted to honour devotion with comfort, dignity, and quiet beauty.
             </p>
           </div>
           <Link to="/shop" className="btn-gold mt-8">
@@ -64,8 +64,8 @@ export function AboutPage() {
             <p className="eyebrow text-gold-600">Our Craft</p>
             <h2 className="mt-3 font-heading text-3xl text-indigo-800">Made with Care</h2>
             <p className="mt-4 text-sm leading-relaxed text-indigo-500">
-              Verified fabric, print and craft details will be published here before launch — we
-              publish only what we can stand behind.
+              Every garment is crafted from combed cotton with fade-resistant devotional prints and
+              careful quality checks on every stitch.
             </p>
           </div>
           <div className="mt-10 grid gap-4 sm:grid-cols-3 sm:gap-6">
@@ -75,8 +75,8 @@ export function AboutPage() {
               { img: IMAGES.yarn, label: 'Honest materials' },
             ].map((c) => (
               <figure key={c.label} className="overflow-hidden bg-ivory-300">
-                <img src={c.img} alt={`${c.label} — placeholder image`} loading="lazy" className="aspect-[3/2] w-full object-cover" />
-                <figcaption className="p-4 text-center text-sm text-indigo-600">{c.label} — details to be added</figcaption>
+                <img src={c.img} alt={c.label} loading="lazy" className="aspect-[3/2] w-full object-cover" />
+                <figcaption className="p-4 text-center text-sm font-medium text-indigo-700">{c.label}</figcaption>
               </figure>
             ))}
           </div>

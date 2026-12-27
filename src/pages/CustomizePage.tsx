@@ -386,8 +386,8 @@ export default function CustomizePage() {
                 >
                   {submitting ? 'Sending…' : <>Send design request <Send className="h-4 w-4" aria-hidden="true" /></>}
                 </button>
-                <p className="text-center text-xs italic text-indigo-500">
-                  Custom pricing: to be added. Your request is reviewed by the team before anything is printed.
+                <p className="text-center text-xs text-indigo-500">
+                  Our team reviews your request and shares a custom quote on WhatsApp/Email before printing.
                 </p>
               </form>
             </>

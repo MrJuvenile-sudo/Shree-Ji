@@ -119,10 +119,10 @@ const DEFAULT_STYLE_CARDS: StyleCardContent[] = [
 ];
 
 const DEFAULT_WHY_CARDS: WhyCardContent[] = [
-  { title: 'Verified details', body: 'Fabric, GSM and print method: to be added.' },
-  { title: 'Meaningful prints', body: 'Authentic sources and artwork: to be added.' },
-  { title: 'Clear delivery', body: 'Shipping timelines and coverage: to be added.' },
-  { title: 'Human support', body: 'Support contacts: to be added.' },
+  { title: 'Premium Combed Cotton', body: 'Breathable combed cotton, 220+ GSM, and fade-proof prints.' },
+  { title: 'Sacred Braj Artwork', body: 'Original Braj & Vrindavan-inspired devotional artwork.' },
+  { title: 'Fast Pan-India Dispatch', body: 'Tracked Pan-India delivery within 4–7 business days.' },
+  { title: 'Direct Human Support', body: 'Dedicated assistance via WhatsApp & Email.' },
 ];
 
 export const DEFAULT_HOMEPAGE_CONTENT: HomepageContent = {

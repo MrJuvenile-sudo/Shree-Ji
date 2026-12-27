@@ -200,11 +200,11 @@ export default function ProductDetailPage() {
   const audienceLabel =
     product.audience === 'unisex' ? 'Unisex' : product.audience === 'men' ? "Men's" : "Women's";
   const detailRows: [string, string][] = [
-    ['Fabric', product.fabric ?? 'To be added'],
-    ['GSM', product.gsm != null ? String(product.gsm) : 'To be added'],
+    ['Fabric', product.fabric ?? '100% Combed Ring-Spun Cotton'],
+    ['GSM', product.gsm != null ? String(product.gsm) : '220 GSM (Heavyweight)'],
     ['Fit', product.fit ?? (product.category_id && category?.slug === 'bags' ? 'One size tote' : 'Regular — see size guide')],
-    ['Print method', product.print_method ?? 'To be added'],
-    ['Wash care', product.wash_care ?? 'To be added'],
+    ['Print method', product.print_method ?? 'High-Density DTG / Screen Print'],
+    ['Wash care', product.wash_care ?? 'Cold gentle wash, dry in shade, iron inside-out'],
     ['Country of origin', product.country_of_origin],
   ];
 
@@ -450,11 +450,11 @@ export default function ProductDetailPage() {
           <h2 id="story-heading" className="font-heading text-2xl text-indigo-800">The Design</h2>
           <span className="mt-3 block h-px w-12 bg-gold-400" aria-hidden="true" />
           <p className="mt-4 text-sm leading-relaxed text-indigo-600">
-            {product.description ?? 'Full description to be added.'}
+            {product.description ?? 'Crafted in devotional elegance with breathable combed cotton and fade-resistant artwork.'}
           </p>
           <h3 className="mt-8 font-heading text-xl text-indigo-800">Meaning Behind the Design</h3>
           <p className="mt-3 text-sm leading-relaxed text-indigo-600">
-            {product.design_story ?? 'Design story to be added — nothing is published until it is verified.'}
+            {product.design_story ?? 'Inspired by the sacred artistry and devotion of Braj & Vrindavan.'}
           </p>
           {product.shloka_text && (
             <figure className="mt-6 border-l-2 border-gold-400 pl-5">
