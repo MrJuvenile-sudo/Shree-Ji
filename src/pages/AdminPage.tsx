@@ -1104,28 +1104,83 @@ function orderMatchesFilter(order: OrderRow, filter: OrderFilter): boolean {
 
 function Orders({ orders, onRefresh, canDelete }: { orders: OrderRow[]; onRefresh: () => void; canDelete: boolean }) {
   const [filter, setFilter] = useState<OrderFilter>('all');
-  const visible = orders.filter((order) => orderMatchesFilter(order, filter));
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const visible = orders.filter((order) => {
+    if (!orderMatchesFilter(order, filter)) return false;
+    if (!q) return true;
+    return (
+      order.order_number.toLowerCase().includes(q) ||
+      order.full_name.toLowerCase().includes(q) ||
+      (order.email ?? '').toLowerCase().includes(q) ||
+      (order.payment_reference ?? '').toLowerCase().includes(q)
+    );
+  });
+
+  const pendingCount = orders.filter((o) => orderMatchesFilter(o, 'pending')).length;
+  const processingCount = orders.filter((o) => orderMatchesFilter(o, 'processing')).length;
+  const paidRevenue = orders.filter((o) => o.payment_status === 'paid').reduce((sum, o) => sum + o.total, 0);
+
   return (
-    <section className="space-y-4">
-      <p className="max-w-3xl text-sm text-indigo-600">Orders can only be deleted by the owner, for test or spam orders — deletion is permanent and removes the payment record too. For real cancellations, set the status to Cancelled instead.</p>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter orders by stage">
-        {ORDER_FILTERS.map((item) => {
-          const count = orders.filter((order) => orderMatchesFilter(order, item.id)).length;
-          const active = filter === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setFilter(item.id)}
-              aria-pressed={active}
-              className={`min-h-[40px] border px-4 text-xs font-medium transition-colors ${active ? 'border-indigo-700 bg-indigo-700 text-ivory-100' : 'border-indigo-700/25 bg-transparent text-indigo-600 hover:border-gold-400'}`}
-            >
-              {item.label} ({count})
-            </button>
-          );
-        })}
+    <section className="space-y-5">
+      {/* Quick Order Summary KPIs */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="border border-gold-400/30 bg-ivory-100 p-4">
+          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-indigo-500">Total Orders</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-indigo-900">{orders.length}</p>
+        </div>
+        <div className="border border-amber-300/60 bg-amber-50/50 p-4">
+          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-amber-800">Needs Action</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-amber-900">{pendingCount}</p>
+        </div>
+        <div className="border border-gold-400/30 bg-ivory-100 p-4">
+          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-indigo-500">In Progress</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-indigo-900">{processingCount}</p>
+        </div>
+        <div className="border border-green-700/25 bg-green-50/50 p-4">
+          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-green-800">Paid Revenue</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-green-900">{formatMoney(paidRevenue)}</p>
+        </div>
       </div>
-      {visible.map((order) => <OrderEditor key={order.id} order={order} onSaved={onRefresh} canDelete={canDelete} />)}
-      {visible.length === 0 && <EmptyAdmin text={filter === 'all' ? 'No orders are available yet.' : `No ${filter} orders right now.`} />}
+
+      {/* Search + Stage Filter Pills */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter orders by stage">
+          {ORDER_FILTERS.map((item) => {
+            const count = orders.filter((order) => orderMatchesFilter(order, item.id)).length;
+            const active = filter === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setFilter(item.id)}
+                aria-pressed={active}
+                className={`min-h-[38px] rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-xs'
+                    : 'border-indigo-700/20 bg-ivory-100 text-indigo-700 hover:border-gold-400'
+                }`}
+              >
+                {item.label} ({count})
+              </button>
+            );
+          })}
+        </div>
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search order #, name, email, UTR…"
+          aria-label="Search orders"
+          className="min-h-[40px] w-full border border-indigo-700/25 bg-ivory-100 px-3 text-sm text-indigo-900 placeholder:text-indigo-400 focus:border-gold-400 focus:outline-none sm:w-72"
+        />
+      </div>
+
+      <div className="space-y-4">
+        {visible.map((order) => <OrderEditor key={order.id} order={order} onSaved={onRefresh} canDelete={canDelete} />)}
+      </div>
+      {visible.length === 0 && (
+        <EmptyAdmin text={q ? 'No orders match your search.' : filter === 'all' ? 'No orders are available yet.' : `No ${filter} orders right now.`} />
+      )}
     </section>
   );
 }
@@ -1139,17 +1194,18 @@ function OrderEditor({ order, onSaved, canDelete }: { order: OrderRow; onSaved: 
   const [deleted, setDeleted] = useState(false);
   const verifyAvailable = order.payment_status === 'pending' && (order.payment_method === 'upi' || order.payment_method === 'whatsapp');
   const verifyReason = order.payment_status !== 'pending'
-    ? `This payment was already ${order.payment_status} — nothing to verify.`
+    ? `Payment ${order.payment_status}`
     : order.payment_method === 'cod'
-      ? 'Cash-on-delivery orders are verified when payment is collected, not here.'
-      : 'This order has no payment method attached (created before manual payments were set up). Verify the money manually and set the status to Confirmed instead.';
+      ? 'Cash on Delivery — collect at doorstep'
+      : 'Verify payment manually and set status to Confirmed.';
+
   const remove = async () => {
     if (!window.confirm(`Permanently delete order ${order.order_number} with its payment record and timeline? This cannot be undone.`)) return;
     if (!window.confirm('Are you sure? Deleted orders are gone forever.')) return;
     setBusy(true);
     const { error: deleteError } = await supabase.rpc('admin_delete_order', { p_order_id: order.id });
     setBusy(false);
-    if (deleteError) { setVerifyError(friendlyError()); return; }
+    if (deleteError) { setVerifyError(friendlyError(deleteError)); return; }
     setDeleted(true);
     onSaved();
   };
@@ -1162,7 +1218,7 @@ function OrderEditor({ order, onSaved, canDelete }: { order: OrderRow; onSaved: 
     else { setNote(''); onSaved(); }
   };
   const canVerify = verifyAvailable;
-  const methodLabel = order.payment_method === 'cod' ? 'cash on delivery' : order.payment_method === 'whatsapp' ? 'WhatsApp enquiry' : 'UPI';
+  const methodLabel = order.payment_method === 'cod' ? 'COD' : order.payment_method === 'whatsapp' ? 'WhatsApp' : 'UPI';
   const verify = async (approve: boolean) => {
     if (!window.confirm(approve ? `Confirm the ${methodLabel} payment for order ${order.order_number}? The order becomes confirmed.` : `Reject the payment for order ${order.order_number}? The order is cancelled.`)) return;
     setVerifyBusy(approve ? 'approve' : 'reject'); setVerifyError(null);
@@ -1172,11 +1228,120 @@ function OrderEditor({ order, onSaved, canDelete }: { order: OrderRow; onSaved: 
   };
   const verifyPrompt =
     order.payment_method === 'whatsapp'
-      ? 'WhatsApp order — once confirmed with the customer on WhatsApp, approve or cancel below:'
+      ? 'WhatsApp order awaiting confirmation — approve once confirmed with the customer:'
       : order.payment_reference
-        ? 'Customer submitted a payment reference — check your UPI app, then:'
-        : 'Awaiting UPI payment — once received in your UPI app, approve or cancel below:';
-  return <article className="border border-gold-400/30 bg-ivory-100 p-5"><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs uppercase tracking-widest2 text-gold-600">{order.order_number}</p><h2 className="mt-1 font-heading text-2xl text-indigo-900">{order.full_name}</h2><p className="mt-1 text-xs text-indigo-500">{order.email || 'Email not provided'} · {new Date(order.created_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })}</p></div><p className="font-heading text-2xl text-indigo-900">{formatMoney(order.total)}</p></div><div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end"><label className="text-xs font-medium text-indigo-600">Order status<select value={status} onChange={(event) => setStatus(event.target.value as OrderStatus)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm sm:w-56">{ORDER_STATUSES.map((item) => <option key={item} value={item}>{item.replace(/_/g, ' ')}</option>)}</select></label><label className="flex-1 text-xs font-medium text-indigo-600">Shipment note<input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Optional customer-facing note" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm" /></label><button onClick={save} disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Update order'}</button></div><p className="mt-3 text-xs text-indigo-500">Payment: {order.payment_status.replace(/_/g, ' ')} via {methodLabel} · Current status: {order.status.replace(/_/g, ' ')}</p>{order.payment_reference && <p className="mt-1 text-xs text-indigo-500">UPI reference: <span className="font-medium tracking-wider text-indigo-800">{order.payment_reference}</span></p>}{canVerify && <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-gold-400/25 pt-4"><span className="text-xs font-medium text-indigo-600">{verifyPrompt}</span><button onClick={() => verify(true)} disabled={verifyBusy !== null} className="btn-primary text-xs">{verifyBusy === 'approve' ? 'Confirming…' : 'Approve payment'}</button><button onClick={() => verify(false)} disabled={verifyBusy !== null} className="min-h-[40px] border border-rust-200 px-4 text-xs text-rust-600 hover:bg-rust-50">{verifyBusy === 'reject' ? 'Rejecting…' : 'Reject & cancel'}</button></div>}{!canVerify && <p className="mt-4 border-t border-gold-400/25 pt-4 text-xs italic text-indigo-500">{verifyReason}</p>}{verifyError && <p className="mt-2 text-xs text-rust-600" role="alert">{verifyError}</p>}{canDelete && !deleted && <div className="mt-4 border-t border-gold-400/25 pt-4"><button onClick={remove} disabled={busy} className="min-h-[40px] border border-rust-200 px-4 text-xs font-medium text-rust-600 hover:bg-rust-50">Delete order</button><p className="mt-2 text-[0.65rem] text-indigo-500">Owner only · permanent · for test or spam orders</p></div>}</article>;
+        ? 'Customer submitted a UPI UTR reference — verify in your UPI app, then:'
+        : 'Awaiting UPI payment — approve once received in your UPI app:';
+
+  if (deleted) return null;
+
+  return (
+    <article className="border border-gold-400/35 bg-ivory-100 p-5 shadow-xs">
+      {/* Header Row */}
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gold-400/20 pb-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-heading text-sm font-bold tracking-wide text-gold-700">{order.order_number}</span>
+            <span className="rounded-sm bg-cream-200 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-indigo-800">
+              {order.status.replace(/_/g, ' ')}
+            </span>
+            <span className="rounded-sm border border-indigo-700/20 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-indigo-700">
+              {methodLabel}
+            </span>
+            <span
+              className={`rounded-sm px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider ${
+                order.payment_status === 'paid'
+                  ? 'bg-green-100 text-green-800'
+                  : order.payment_status === 'failed'
+                    ? 'bg-rust-100 text-rust-700'
+                    : 'bg-amber-100 text-amber-800'
+              }`}
+            >
+              {order.payment_status.replace(/_/g, ' ')}
+            </span>
+          </div>
+          <h3 className="mt-1.5 font-heading text-xl font-semibold text-indigo-900">{order.full_name}</h3>
+          <p className="mt-0.5 text-xs text-indigo-500">
+            {order.email || 'No email'} · {new Date(order.created_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })}
+          </p>
+          {order.payment_reference && (
+            <p className="mt-1.5 inline-block rounded-sm bg-cream-200/80 px-2.5 py-1 font-mono text-xs text-indigo-900">
+              UTR: <strong>{order.payment_reference}</strong>
+            </p>
+          )}
+        </div>
+        <div className="text-right">
+          <p className="font-heading text-2xl font-bold tabular-nums text-indigo-900">{formatMoney(order.total)}</p>
+          {!canVerify && <p className="mt-1 text-[0.68rem] text-indigo-500">{verifyReason}</p>}
+        </div>
+      </div>
+
+      {/* Priority Payment Verification Banner */}
+      {canVerify && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-amber-300 bg-amber-50/70 p-3.5">
+          <span className="text-xs font-medium text-indigo-900">{verifyPrompt}</span>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => verify(true)}
+              disabled={verifyBusy !== null}
+              className="btn-primary min-h-[38px] bg-green-700 px-4 text-xs hover:bg-green-800"
+            >
+              {verifyBusy === 'approve' ? 'Confirming…' : 'Approve & Confirm'}
+            </button>
+            <button
+              onClick={() => verify(false)}
+              disabled={verifyBusy !== null}
+              className="min-h-[38px] border border-rust-300 bg-white px-3.5 text-xs font-medium text-rust-600 hover:bg-rust-50"
+            >
+              {verifyBusy === 'reject' ? 'Rejecting…' : 'Reject & Cancel'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Fulfillment Update Row */}
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <label className="text-xs font-medium text-indigo-600">
+          Order status
+          <select
+            value={status}
+            onChange={(event) => setStatus(event.target.value as OrderStatus)}
+            className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900 sm:w-52"
+          >
+            {ORDER_STATUSES.map((item) => (
+              <option key={item} value={item}>{item.replace(/_/g, ' ')}</option>
+            ))}
+          </select>
+        </label>
+        <label className="flex-1 text-xs font-medium text-indigo-600">
+          Shipment note (visible to customer)
+          <input
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder="e.g. Dispatched via Delhivery — AWB #123456"
+            className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900"
+          />
+        </label>
+        <div className="flex items-center gap-2">
+          <button onClick={save} disabled={busy} className="btn-primary min-h-[42px] px-5 text-xs">
+            {busy ? 'Saving…' : 'Update Order'}
+          </button>
+          {canDelete && (
+            <button
+              onClick={remove}
+              disabled={busy}
+              title="Owner only: permanently delete test/spam order"
+              className="min-h-[42px] border border-rust-200 px-3 text-xs font-medium text-rust-600 hover:bg-rust-50"
+            >
+              Delete
+            </button>
+          )}
+        </div>
+      </div>
+
+      {verifyError && <p className="mt-3 text-xs font-medium text-rust-600" role="alert">{verifyError}</p>}
+    </article>
+  );
 }
 
 function Coupons({ coupons, onRefresh }: { coupons: CouponRow[]; onRefresh: () => void }) {
@@ -2396,7 +2561,8 @@ function PaymentsAdmin({ canEdit }: { canEdit: boolean }) {
   const [ledger, setLedger] = useState<PaymentRow[]>([]);
   const [ledgerError, setLedgerError] = useState(false);
   const [filter, setFilter] = useState<PaymentFilter>('all');
-  const [showSettings, setShowSettings] = useState(false);
+  const [query, setQuery] = useState('');
+  const [showSettings, setShowSettings] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -2422,28 +2588,94 @@ function PaymentsAdmin({ canEdit }: { canEdit: boolean }) {
     failed: ledger.filter((row) => row.status === 'failed').length,
   };
   const receivedTotal = ledger.filter((row) => row.status === 'captured').reduce((sum, row) => sum + row.amount, 0);
-  const visible = filter === 'all' ? ledger : ledger.filter((row) => (filter === 'pending' ? isPending(row) : row.status === filter));
+  const pendingTotal = ledger.filter(isPending).reduce((sum, row) => sum + row.amount, 0);
+  const q = query.trim().toLowerCase();
+  const visible = ledger.filter((row) => {
+    const matchesTab = filter === 'all' ? true : filter === 'pending' ? isPending(row) : row.status === filter;
+    if (!matchesTab) return false;
+    if (!q) return true;
+    const o = row.orders;
+    return (
+      (o?.order_number ?? '').toLowerCase().includes(q) ||
+      (o?.full_name ?? '').toLowerCase().includes(q) ||
+      (o?.payment_reference ?? '').toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="space-y-8">
+      {/* Payment Summary KPIs */}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="border border-green-700/25 bg-green-50/50 p-4">
+          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-green-800">Received Payments</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-green-900">{formatMoney(receivedTotal)}</p>
+          <p className="mt-0.5 text-xs text-green-700">{counts.received} verified transaction{counts.received === 1 ? '' : 's'}</p>
+        </div>
+        <div className="border border-amber-300/60 bg-amber-50/50 p-4">
+          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-amber-800">Pending Verification</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-amber-900">{formatMoney(pendingTotal)}</p>
+          <p className="mt-0.5 text-xs text-amber-700">{counts.pending} awaiting approval in Orders</p>
+        </div>
+        <div className="border border-gold-400/30 bg-ivory-100 p-4">
+          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-indigo-500">Failed / Rejected</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-indigo-900">{counts.failed}</p>
+          <p className="mt-0.5 text-xs text-indigo-500">Out of {counts.all} total records</p>
+        </div>
+      </div>
+
+      {/* Payment Settings Section (easy access at top) */}
+      <section className="border border-gold-400/35 bg-ivory-100 shadow-xs">
+        <button onClick={() => setShowSettings((current) => !current)} aria-expanded={showSettings} className="flex w-full flex-wrap items-center justify-between gap-3 p-5 text-left">
+          <span>
+            <span className="eyebrow block text-gold-600">Gateway &amp; Checkout Configuration</span>
+            <span className="mt-1 block font-heading text-2xl font-semibold text-indigo-900">UPI, WhatsApp &amp; Cash on Delivery Settings</span>
+            <span className="mt-1 block text-xs text-indigo-500">Set your UPI ID, WhatsApp number, COD minimum order limit, and checkout instructions.</span>
+          </span>
+          <span className="btn-outline text-xs">{showSettings ? 'Hide settings' : 'Show settings'}</span>
+        </button>
+        {showSettings && (
+          <div className="space-y-6 border-t border-gold-400/20 p-5 sm:p-6">
+            <PaymentSettingsEditor canEdit={canEdit} />
+          </div>
+        )}
+      </section>
+
+      {/* Transaction Ledger */}
       <section className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="eyebrow text-gold-600">Transaction ledger</p>
-            <h2 className="mt-1 font-heading text-2xl text-indigo-900">Every payment, newest first</h2>
-            <p className="mt-1 max-w-2xl text-xs text-indigo-500">Pending waits for your verification in Orders, Received money is in your account, Failed was rejected or never completed.</p>
+            <h2 className="mt-1 font-heading text-2xl font-semibold text-indigo-900">Every payment, newest first</h2>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {PAYMENT_FILTERS.map((key) => (
-              <button key={key} onClick={() => setFilter(key)} className={`border px-3 py-1.5 text-xs font-medium transition-colors ${filter === key ? 'border-indigo-800 bg-indigo-800 text-ivory-100' : 'border-indigo-700/20 bg-ivory-100 text-indigo-600 hover:border-gold-400'}`}>
-                {PAYMENT_FILTER_LABELS[key]} ({counts[key]})
-              </button>
-            ))}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex flex-wrap gap-1.5">
+              {PAYMENT_FILTERS.map((key) => (
+                <button
+                  key={key}
+                  onClick={() => setFilter(key)}
+                  className={`min-h-[36px] rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                    filter === key
+                      ? 'border-indigo-800 bg-indigo-800 text-ivory-100'
+                      : 'border-indigo-700/20 bg-ivory-100 text-indigo-700 hover:border-gold-400'
+                  }`}
+                >
+                  {PAYMENT_FILTER_LABELS[key]} ({counts[key]})
+                </button>
+              ))}
+            </div>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search order #, name, UTR…"
+              aria-label="Search payments"
+              className="min-h-[38px] w-full border border-indigo-700/25 bg-ivory-100 px-3 text-xs text-indigo-900 placeholder:text-indigo-400 focus:border-gold-400 focus:outline-none sm:w-56"
+            />
           </div>
         </div>
         {ledgerError && <p className="border border-rust-200 bg-rust-50 px-4 py-3 text-sm text-rust-600" role="alert">Could not load the payment ledger. Use Refresh and try again.</p>}
         <div className="border border-gold-400/30 bg-ivory-100">
-          <div className="hidden grid-cols-[1.4fr_0.8fr_0.8fr_1.2fr_1fr_0.8fr] gap-3 border-b border-gold-400/20 px-4 py-2.5 text-[0.65rem] font-semibold uppercase tracking-widest2 text-indigo-500 lg:grid">
+          <div className="hidden grid-cols-[1.4fr_0.8fr_0.8fr_1.2fr_1fr_0.8fr] gap-3 border-b border-gold-400/20 bg-cream-200/60 px-4 py-2.5 text-[0.65rem] font-semibold uppercase tracking-widest2 text-indigo-600 lg:grid">
             <span>Order</span><span>Amount</span><span>Method</span><span>UPI reference</span><span>Date</span><span>Status</span>
           </div>
           <div className="divide-y divide-gold-400/20">
@@ -2451,35 +2683,26 @@ function PaymentsAdmin({ canEdit }: { canEdit: boolean }) {
               const view = paymentView(row.status);
               const order = row.orders;
               return (
-                <div key={row.id} className="grid gap-1.5 px-4 py-3 text-sm lg:grid-cols-[1.4fr_0.8fr_0.8fr_1.2fr_1fr_0.8fr] lg:items-center lg:gap-3">
-                  <span className="min-w-0"><span className="block truncate font-medium text-indigo-900">{order?.order_number ?? 'Order removed'}</span><span className="block truncate text-xs text-indigo-500">{order?.full_name ?? '—'}</span></span>
-                  <span className="font-medium text-indigo-900">{formatMoney(row.amount)}</span>
-                  <span className="text-xs uppercase tracking-wide text-indigo-600">{order?.payment_method?.replace(/_/g, ' ') ?? '—'}</span>
+                <div key={row.id} className="grid gap-2 px-4 py-3.5 text-sm lg:grid-cols-[1.4fr_0.8fr_0.8fr_1.2fr_1fr_0.8fr] lg:items-center lg:gap-3">
+                  <span className="min-w-0">
+                    <span className="block truncate font-semibold text-indigo-900">{order?.order_number ?? 'Order removed'}</span>
+                    <span className="block truncate text-xs text-indigo-500">{order?.full_name ?? '—'}</span>
+                  </span>
+                  <span className="font-semibold tabular-nums text-indigo-900">{formatMoney(row.amount)}</span>
+                  <span className="text-xs font-medium uppercase tracking-wide text-indigo-600">{order?.payment_method?.replace(/_/g, ' ') ?? '—'}</span>
                   <span className="truncate font-mono text-xs text-indigo-600">{order?.payment_reference ?? '—'}</span>
                   <span className="text-xs text-indigo-500">{new Date(row.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, {new Date(row.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                  <span><span className={`inline-block border px-2.5 py-1 text-xs font-medium ${view.tone}`}>{view.label}</span></span>
+                  <span><span className={`inline-block rounded-sm border px-2.5 py-0.5 text-xs font-semibold ${view.tone}`}>{view.label}</span></span>
                 </div>
               );
             })}
-            {visible.length === 0 && <p className="px-4 py-6 text-sm text-indigo-500">{ledger.length === 0 ? 'No payments yet — rows appear here the moment a customer places an order.' : 'No payments match this filter.'}</p>}
+            {visible.length === 0 && (
+              <p className="px-4 py-8 text-center text-sm text-indigo-500">
+                {q ? 'No payments match your search.' : ledger.length === 0 ? 'No payments yet — rows appear here the moment a customer places an order.' : 'No payments match this filter.'}
+              </p>
+            )}
           </div>
         </div>
-        <p className="text-xs text-indigo-500">Received in this view: <strong className="text-indigo-900">{formatMoney(receivedTotal)}</strong> across {counts.received} payment{counts.received === 1 ? '' : 's'} · latest 100 shown</p>
-      </section>
-      <section className="border border-gold-400/30 bg-ivory-100">
-        <button onClick={() => setShowSettings((current) => !current)} aria-expanded={showSettings} className="flex w-full flex-wrap items-center justify-between gap-3 p-5 text-left">
-          <span>
-            <span className="eyebrow block text-gold-600">One place to configure</span>
-            <span className="mt-1 block font-heading text-2xl text-indigo-900">Payment settings</span>
-            <span className="mt-1 block text-xs text-indigo-500">UPI, WhatsApp ordering, cash on delivery and checkout instructions — the controls previously shown on this tab.</span>
-          </span>
-          <span className="btn-outline text-xs">{showSettings ? 'Hide settings' : 'Show settings'}</span>
-        </button>
-        {showSettings && (
-          <div className="space-y-6 border-t border-gold-400/20 p-6">
-            <PaymentSettingsEditor canEdit={canEdit} />
-          </div>
-        )}
       </section>
     </div>
   );
