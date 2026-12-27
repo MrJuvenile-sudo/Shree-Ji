@@ -96,7 +96,7 @@ export default {
         'fade-in': 'fade-in 0.9s ease-out both',
         'slide-in-right': 'slide-in-right 0.35s cubic-bezier(0.32, 0.72, 0.3, 1) both',
         'slide-in-left': 'slide-in-left 0.35s cubic-bezier(0.32, 0.72, 0.3, 1) both',
-        'gentle-zoom': 'gentle-zoom 12s ease-in-out infinite alternate',
+        'gentle-zoom': 'gentle-zoom 7s ease-in-out infinite alternate',
         'soft-pulse': 'soft-pulse 8s ease-in-out infinite',
         marquee: 'marquee 30s linear infinite',
       },

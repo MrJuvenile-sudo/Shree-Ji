@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowLeft,
   ArrowRight,
   BellRing,
   Boxes,
@@ -10,7 +9,6 @@ import {
   Image as ImageIcon,
   LayoutDashboard,
   LayoutGrid,
-  Lock,
   LogOut,
   PackageCheck,
   PartyPopper,
@@ -197,39 +195,81 @@ function AdminLoading() {
 }
 
 function AdminAuth() {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (signInError) throw signInError;
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Could not sign in.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="flex min-h-screen flex-col justify-between bg-gradient-to-br from-indigo-950 via-indigo-900 to-peacock px-4 py-8 sm:py-12">
-      <div className="mx-auto w-full max-w-md">
-        <Link
-          to="/"
-          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-ivory-200/80 transition-colors hover:text-gold-300"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Back to Storefront
-        </Link>
+    <div className="min-h-screen bg-indigo-900 py-12">
+      <div className="mx-auto max-w-md px-4 text-center">
+        <Logo variant="light" className="mx-auto" />
+        <p className="mt-6 text-xs font-semibold uppercase tracking-widest2 text-gold-300">Private workspace</p>
+        <p className="mt-2 text-sm text-ivory-200/75">Sign in with an approved SHREEJI staff account to continue.</p>
       </div>
-
-      <div className="mx-auto my-6 w-full max-w-md">
-        <div className="text-center">
-          <Logo variant="light" className="mx-auto" />
-          <div className="mt-5 inline-flex items-center gap-1.5 rounded-full border border-gold-400/35 bg-gold-400/15 px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-widest2 text-gold-300">
-            <Lock className="h-3 w-3" aria-hidden="true" /> Operations Portal
+      <div className="mx-auto mt-6 max-w-md bg-ivory-100 p-6 shadow-lg sm:p-8">
+        <form onSubmit={submit} className="space-y-4" noValidate>
+          <div>
+            <label htmlFor="admin-email" className="mb-1 block text-xs font-medium text-indigo-700">
+              Email
+            </label>
+            <input
+              id="admin-email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+              className="min-h-[46px] w-full border border-indigo-700/30 bg-white px-3 text-sm text-indigo-900 focus:border-gold-400 focus:outline-none"
+            />
           </div>
-          <h1 className="mt-3 font-heading text-2xl font-bold text-ivory-100 sm:text-3xl">
-            Admin &amp; Staff Sign In
-          </h1>
-          <p className="mt-1.5 text-xs text-ivory-200/75 sm:text-sm">
-            Sign in with an approved SHREEJI owner or staff account to manage orders, products, and payments.
-          </p>
-        </div>
-
-        <div className="mt-6 border border-gold-400/40 bg-ivory-100 p-6 shadow-2xl sm:p-8">
-          <AuthForm context="admin" />
-        </div>
+          <div>
+            <label htmlFor="admin-password" className="mb-1 block text-xs font-medium text-indigo-700">
+              Password
+            </label>
+            <input
+              id="admin-password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              className="min-h-[46px] w-full border border-indigo-700/30 bg-white px-3 text-sm text-indigo-900 focus:border-gold-400 focus:outline-none"
+            />
+          </div>
+          {error && (
+            <p className="border border-rust-200 bg-rust-50 px-3.5 py-2.5 text-xs text-rust-600" role="alert">
+              {error}
+            </p>
+          )}
+          <button type="submit" disabled={busy} className="btn-gold w-full">
+            {busy ? 'Signing in…' : 'Sign In'}
+          </button>
+        </form>
       </div>
-
-      <p className="text-center text-[0.68rem] text-ivory-200/50">
-        SHREEJI Operations · Role-based access protected by Supabase RLS
-      </p>
     </div>
   );
 }
