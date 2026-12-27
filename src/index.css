@@ -57,6 +57,13 @@
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     text-rendering: optimizeLegibility;
   }
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
+    -webkit-text-fill-color: rgb(var(--theme-maroon-900));
+    transition: background-color 5000s ease-in-out 0s;
+  }
   h1, h2, h3, h4 { @apply font-heading font-semibold tracking-tight; }
   ::selection { @apply bg-pink-200 text-indigo-800; }
   :focus-visible { outline: 2px solid rgb(var(--theme-gold-600)); outline-offset: 2px; }

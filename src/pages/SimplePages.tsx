@@ -509,40 +509,58 @@ export function AccountPage() {
 function AuthPanel() {
   const { count, wishlist } = useStore();
   return (
-    <div className="animate-fade-in">
-      <div className="bg-gradient-to-br from-indigo-900 via-indigo-800 to-peacock">
-        <div className="container-site flex flex-col items-center py-10 text-center sm:py-14">
-          <span className="rounded-full bg-gold-400/20 px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-widest2 text-gold-300">
-            SHREEJI Account
-          </span>
-          <h1 className="mt-3 font-heading text-3xl font-bold text-ivory-100 sm:text-5xl">Welcome Back</h1>
-          <p className="mt-3 max-w-md text-xs text-ivory-200/85 sm:text-sm">
-            Sign in to manage your orders, GST invoices, and saved address — or track any guest order below.
-          </p>
-        </div>
-      </div>
-      <div className="container-site max-w-md py-8 sm:py-10">
-        <div className="border border-gold-400/35 bg-ivory-100 p-5 shadow-sm sm:p-8">
-          <AuthForm />
-        </div>
-      </div>
-      <div className="container-site max-w-2xl pb-14">
-        <div className="grid gap-3 border-t border-gold-400/25 pt-8 sm:grid-cols-3">
-          <Link to="/track-order" className="border border-gold-400/30 bg-ivory-100 p-4 text-center transition-all hover:-translate-y-0.5 hover:border-gold-400 hover:shadow-sm">
-            <Truck className="mx-auto h-5 w-5 text-gold-600" aria-hidden="true" />
-            <p className="mt-2 text-sm font-semibold text-indigo-900">Track Guest Order</p>
-            <p className="mt-0.5 text-xs text-indigo-500">Check live delivery status</p>
-          </Link>
-          <Link to="/wishlist" className="border border-gold-400/30 bg-ivory-100 p-4 text-center transition-all hover:-translate-y-0.5 hover:border-gold-400 hover:shadow-sm">
-            <Heart className="mx-auto h-5 w-5 text-pink-600" aria-hidden="true" />
-            <p className="mt-2 text-sm font-semibold text-indigo-900">Wishlist ({wishlist.length})</p>
-            <p className="mt-0.5 text-xs text-indigo-500">Saved on this device</p>
-          </Link>
-          <Link to="/cart" className="border border-gold-400/30 bg-ivory-100 p-4 text-center transition-all hover:-translate-y-0.5 hover:border-gold-400 hover:shadow-sm">
-            <ShoppingBag className="mx-auto h-5 w-5 text-gold-600" aria-hidden="true" />
-            <p className="mt-2 text-sm font-semibold text-indigo-900">Shopping Bag ({count})</p>
-            <p className="mt-0.5 text-xs text-indigo-500">Review &amp; checkout</p>
-          </Link>
+    <div className="animate-fade-in bg-cream-200/50 py-8 sm:py-12">
+      <div className="container-site max-w-4xl">
+        <div className="grid overflow-hidden rounded-lg border border-gold-400/35 bg-white shadow-[0_12px_40px_rgba(49,10,24,0.08)] md:grid-cols-[0.9fr_1.1fr]">
+          {/* Left Brand & Value Panel */}
+          <div className="flex flex-col justify-between bg-indigo-900 p-6 text-ivory-100 sm:p-9">
+            <div>
+              <p className="text-[0.68rem] font-semibold uppercase tracking-widest2 text-gold-300">
+                SHREEJI Account
+              </p>
+              <h1 className="mt-2 font-heading text-2xl font-bold leading-snug text-ivory-100 sm:text-3xl">
+                Bhakti in every thread.
+              </h1>
+              <p className="mt-3 text-xs leading-relaxed text-ivory-200/80 sm:text-sm">
+                Sign in to manage your orders, download GST invoices, and speed through checkout.
+              </p>
+
+              <ul className="mt-6 hidden space-y-3 border-t border-ivory-200/15 pt-6 text-xs text-ivory-200/85 md:block">
+                <li className="flex items-center gap-2.5">
+                  <Truck className="h-4 w-4 shrink-0 text-gold-300" aria-hidden="true" />
+                  Live 8-step order &amp; dispatch tracking
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <Printer className="h-4 w-4 shrink-0 text-gold-300" aria-hidden="true" />
+                  Instant GST invoice downloads
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-gold-300" aria-hidden="true" />
+                  Saved delivery details for faster checkout
+                </li>
+              </ul>
+            </div>
+
+            <div className="mt-6 grid grid-cols-3 gap-2 border-t border-ivory-200/15 pt-5 text-center md:mt-8">
+              <Link to="/track-order" className="rounded-md bg-ivory-100/10 px-2 py-2.5 transition-colors hover:bg-ivory-100/15">
+                <Truck className="mx-auto h-4 w-4 text-gold-300" aria-hidden="true" />
+                <span className="mt-1 block text-[0.65rem] font-medium text-ivory-100">Track Order</span>
+              </Link>
+              <Link to="/wishlist" className="rounded-md bg-ivory-100/10 px-2 py-2.5 transition-colors hover:bg-ivory-100/15">
+                <Heart className="mx-auto h-4 w-4 text-pink-300" aria-hidden="true" />
+                <span className="mt-1 block text-[0.65rem] font-medium text-ivory-100">Wishlist ({wishlist.length})</span>
+              </Link>
+              <Link to="/cart" className="rounded-md bg-ivory-100/10 px-2 py-2.5 transition-colors hover:bg-ivory-100/15">
+                <ShoppingBag className="mx-auto h-4 w-4 text-gold-300" aria-hidden="true" />
+                <span className="mt-1 block text-[0.65rem] font-medium text-ivory-100">Bag ({count})</span>
+              </Link>
+            </div>
+          </div>
+
+          {/* Right Form Panel */}
+          <div className="p-6 sm:p-9">
+            <AuthForm />
+          </div>
         </div>
       </div>
     </div>
@@ -700,20 +718,20 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
   return (
     <div className="space-y-5">
       {/* Mode Switcher Tabs */}
-      <div className="grid grid-cols-2 border border-gold-400/35 bg-cream-200/70 p-1" role="tablist">
+      <div className="flex border-b border-indigo-700/15" role="tablist">
         <button
           type="button"
           role="tab"
-          aria-selected={mode === 'signin' || mode === 'otp' || mode === 'forgot'}
+          aria-selected={mode !== 'signup'}
           onClick={() => {
             setMode('signin');
             setError(null);
             setInfoMsg(null);
           }}
-          className={`min-h-[40px] text-xs font-semibold uppercase tracking-wider transition-colors ${
+          className={`flex-1 border-b-2 pb-3 text-sm font-semibold transition-colors ${
             mode !== 'signup'
-              ? 'bg-indigo-800 text-ivory-100 shadow-xs'
-              : 'text-indigo-700 hover:text-indigo-900'
+              ? 'border-indigo-800 text-indigo-900'
+              : 'border-transparent text-indigo-400 hover:text-indigo-700'
           }`}
         >
           Sign In
@@ -727,10 +745,10 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
             setError(null);
             setInfoMsg(null);
           }}
-          className={`min-h-[40px] text-xs font-semibold uppercase tracking-wider transition-colors ${
+          className={`flex-1 border-b-2 pb-3 text-sm font-semibold transition-colors ${
             mode === 'signup'
-              ? 'bg-indigo-800 text-ivory-100 shadow-xs'
-              : 'text-indigo-700 hover:text-indigo-900'
+              ? 'border-indigo-800 text-indigo-900'
+              : 'border-transparent text-indigo-400 hover:text-indigo-700'
           }`}
         >
           Create Account
@@ -917,9 +935,9 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
         </div>
       </form>
 
-      <p className="flex items-center justify-center gap-1.5 border-t border-gold-400/20 pt-3 text-[0.68rem] text-indigo-400">
+      <p className="flex items-center justify-center gap-1.5 pt-2 text-[0.68rem] text-indigo-400">
         <ShieldCheck className="h-3.5 w-3.5 text-green-700" aria-hidden="true" />
-        100% Secure · Protected by Supabase Auth
+        Your account details are encrypted and kept private.
       </p>
     </div>
   );
