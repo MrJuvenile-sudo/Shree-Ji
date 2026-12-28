@@ -568,7 +568,6 @@ function AuthPanel() {
 }
 
 export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } = {}) {
-  const paymentSettings = usePaymentSettings();
   const [mode, setMode] = useState<'signin' | 'signup' | 'otp' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -576,16 +575,29 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
   const [fullName, setFullName] = useState('');
   const [busy, setBusy] = useState(false);
   const [oauthBusy, setOauthBusy] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [needsConfirmation, setNeedsConfirmation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  const waSupportUrl = paymentSettings?.whatsapp_number
-    ? buildWhatsAppChatUrl(
-        paymentSettings.whatsapp_number,
-        'Radhe Radhe SHREEJI Team! I would like to sign in / place a quick order via WhatsApp.'
-      )
-    : '';
+  useEffect(() => {
+    let cancelled = false;
+    const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+    const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+    if (!url || !key) return;
+    fetch(`${url}/auth/v1/settings`, { headers: { apikey: key } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { external?: { google?: boolean } } | null) => {
+        if (!cancelled && data?.external?.google === true) setGoogleEnabled(true);
+      })
+      .catch(() => {
+        // ignore settings check errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const signInWithGoogle = async () => {
     setError(null);
@@ -601,9 +613,29 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
       setError(
         err instanceof Error && err.message
           ? err.message
-          : 'Google sign-in is not enabled yet in Supabase Authentication → Providers.'
+          : 'Google sign-in is currently unavailable. Please sign in with email.'
       );
       setOauthBusy(false);
+    }
+  };
+
+  const resendConfirmation = async () => {
+    if (!email.trim()) return;
+    setBusy(true);
+    setError(null);
+    setInfoMsg(null);
+    try {
+      const { error: resendErr } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        options: { emailRedirectTo: `${window.location.origin}/account` },
+      });
+      if (resendErr) throw resendErr;
+      setInfoMsg('Confirmation email sent! Please check your inbox and spam folder.');
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Could not resend confirmation email.');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -611,6 +643,7 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
     e.preventDefault();
     setError(null);
     setInfoMsg(null);
+    setNeedsConfirmation(false);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError('Enter a valid email address.');
       return;
@@ -661,7 +694,7 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
     setBusy(true);
     try {
       if (mode === 'signup') {
-        const { error: signUpError } = await supabase.auth.signUp({
+        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
           email: email.trim(),
           password,
           options: {
@@ -670,13 +703,22 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
           },
         });
         if (signUpError) throw signUpError;
-        setDone(true);
+        // If auto-confirm is enabled, session is active immediately and AccountPage renders the signed-in dashboard.
+        if (!signUpData.session) {
+          setDone(true);
+        }
       } else {
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
         });
-        if (signInError) throw signInError;
+        if (signInError) {
+          if (signInError.message.toLowerCase().includes('email not confirmed')) {
+            setNeedsConfirmation(true);
+            throw new Error('Your email is not confirmed yet. Click the link in your inbox or resend it below.');
+          }
+          throw signInError;
+        }
       }
     } catch (err) {
       setError(
@@ -693,10 +735,10 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
     return (
       <div className="py-6 text-center">
         <ShieldCheck className="mx-auto h-10 w-10 text-green-700" aria-hidden="true" />
-        <h2 className="mt-3 font-heading text-2xl font-bold text-indigo-900">Welcome to SHREEJI</h2>
+        <h2 className="mt-3 font-heading text-2xl font-bold text-indigo-900">Confirm your email</h2>
         <p className="mt-2 text-sm text-indigo-600">
-          Your account has been created for <span className="font-medium text-indigo-900">{email}</span>.
-          If email confirmation is enabled, please confirm via the link sent to your inbox.
+          We sent a confirmation link to <span className="font-medium text-indigo-900">{email}</span>.
+          Open that link in your email, then sign in below.
         </p>
         <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
           <button
@@ -709,8 +751,12 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
           >
             Go to Sign In
           </button>
-          <Link to="/shop" className="btn-outline">Browse Collection</Link>
+          <button type="button" onClick={resendConfirmation} disabled={busy} className="btn-outline">
+            {busy ? 'Sending…' : 'Resend Email'}
+          </button>
         </div>
+        {infoMsg && <p className="mt-3 text-xs font-medium text-green-800">{infoMsg}</p>}
+        {error && <p className="mt-3 text-xs font-medium text-rust-600">{error}</p>}
       </div>
     );
   }
@@ -727,6 +773,7 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
             setMode('signin');
             setError(null);
             setInfoMsg(null);
+            setNeedsConfirmation(false);
           }}
           className={`flex-1 border-b-2 pb-3 text-sm font-semibold transition-colors ${
             mode !== 'signup'
@@ -744,6 +791,7 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
             setMode('signup');
             setError(null);
             setInfoMsg(null);
+            setNeedsConfirmation(false);
           }}
           className={`flex-1 border-b-2 pb-3 text-sm font-semibold transition-colors ${
             mode === 'signup'
@@ -755,43 +803,33 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
         </button>
       </div>
 
-      {/* Social & Instant Login Buttons */}
-      <div className="space-y-2.5">
-        <button
-          type="button"
-          onClick={signInWithGoogle}
-          disabled={oauthBusy || busy}
-          className="flex min-h-[46px] w-full items-center justify-center gap-2.5 border border-indigo-700/25 bg-white px-4 text-sm font-medium text-indigo-900 shadow-xs transition-colors hover:border-gold-400 hover:bg-cream-200/40 disabled:opacity-60"
-        >
-          <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
-            <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z" />
-            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z" />
-            <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z" />
-            <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z" />
-          </svg>
-          {oauthBusy ? 'Connecting to Google…' : 'Continue with Google'}
-        </button>
-
-        {context === 'store' && waSupportUrl && (
-          <a
-            href={waSupportUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex min-h-[46px] w-full items-center justify-center gap-2 border border-green-700/35 bg-green-50/70 px-4 text-sm font-medium text-green-800 transition-colors hover:border-green-700 hover:bg-green-700 hover:text-white"
+      {/* Google OAuth Button (shown only when Google provider is enabled in Supabase) */}
+      {context === 'store' && googleEnabled && (
+        <>
+          <button
+            type="button"
+            onClick={signInWithGoogle}
+            disabled={oauthBusy || busy}
+            className="flex min-h-[46px] w-full items-center justify-center gap-2.5 border border-indigo-700/25 bg-white px-4 text-sm font-medium text-indigo-900 shadow-xs transition-colors hover:border-gold-400 hover:bg-cream-200/40 disabled:opacity-60"
           >
-            <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Continue via WhatsApp
-          </a>
-        )}
-      </div>
+            <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+              <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z" />
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z" />
+              <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z" />
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z" />
+            </svg>
+            {oauthBusy ? 'Connecting to Google…' : 'Continue with Google'}
+          </button>
 
-      <div className="relative flex items-center py-1">
-        <span className="flex-1 border-t border-gold-400/30" />
-        <span className="px-3 text-[0.68rem] font-medium uppercase tracking-wider text-indigo-400">
-          or with email
-        </span>
-        <span className="flex-1 border-t border-gold-400/30" />
-      </div>
+          <div className="relative flex items-center py-1">
+            <span className="flex-1 border-t border-gold-400/30" />
+            <span className="px-3 text-[0.68rem] font-medium uppercase tracking-wider text-indigo-400">
+              or with email
+            </span>
+            <span className="flex-1 border-t border-gold-400/30" />
+          </div>
+        </>
+      )}
 
       {/* Email / Password / Magic Link Form */}
       <form onSubmit={submit} className="space-y-4" noValidate>
@@ -869,9 +907,19 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
         )}
 
         {error && (
-          <p className="border border-rust-200 bg-rust-50 px-3.5 py-2.5 text-xs font-medium text-rust-600" role="alert">
-            {error}
-          </p>
+          <div className="border border-rust-200 bg-rust-50 px-3.5 py-2.5 text-xs font-medium text-rust-600" role="alert">
+            <p>{error}</p>
+            {needsConfirmation && (
+              <button
+                type="button"
+                onClick={resendConfirmation}
+                disabled={busy}
+                className="mt-2 font-semibold text-indigo-800 underline underline-offset-2 hover:text-gold-600"
+              >
+                Resend confirmation email
+              </button>
+            )}
+          </div>
         )}
 
         {infoMsg && (

@@ -245,7 +245,12 @@ function SubpageBackBar() {
   );
 }
 
+const FULLSCREEN_MOBILE_PREFIXES = ['/account', '/checkout', '/pay/', '/order-confirmation', '/cart', '/track-order', '/invoice/'];
+
 export default function Layout({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  const isFullscreenMobile = FULLSCREEN_MOBILE_PREFIXES.some((prefix) => location.pathname.startsWith(prefix));
+
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden">
       <a
@@ -254,7 +259,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       >
         Skip to content
       </a>
-      <Header />
+      <div className={isFullscreenMobile ? 'hidden lg:block' : undefined}>
+        <Header />
+      </div>
       <main id="main-content" className="flex-1 pb-16 md:pb-0">
         <SubpageBackBar />
         {children}

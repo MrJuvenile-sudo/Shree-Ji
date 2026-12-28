@@ -166,7 +166,7 @@ export default function Header() {
       </div>
       )}
       <header
-        className={`sticky top-0 z-50 border-b transition-all duration-300 ${
+        className={`relative z-50 border-b transition-all duration-300 lg:sticky lg:top-0 ${
           scrolled
             ? 'border-gold-400/35 bg-ivory-100/98 shadow-[0_4px_20px_rgba(49,10,24,0.10)] backdrop-blur'
             : 'border-gold-400/20 bg-ivory-100'
