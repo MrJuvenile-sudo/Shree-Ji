@@ -246,10 +246,12 @@ function SubpageBackBar() {
 }
 
 const FULLSCREEN_MOBILE_PREFIXES = ['/account', '/checkout', '/pay/', '/order-confirmation', '/cart', '/track-order', '/invoice/'];
+const HIDE_BOTTOM_BAR_PREFIXES = ['/checkout', '/pay/'];
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const isFullscreenMobile = FULLSCREEN_MOBILE_PREFIXES.some((prefix) => location.pathname.startsWith(prefix));
+  const hideBottomBar = HIDE_BOTTOM_BAR_PREFIXES.some((prefix) => location.pathname.startsWith(prefix));
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden">
@@ -267,7 +269,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       <Footer />
-      <MobileBottomBar />
+      {!hideBottomBar && <MobileBottomBar />}
       <CartDrawer />
     </div>
   );

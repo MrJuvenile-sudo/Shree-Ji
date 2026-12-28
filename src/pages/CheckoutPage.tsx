@@ -170,8 +170,9 @@ export default function CheckoutPage() {
     }
   };
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (submitting) return;
     setServerError(null);
     const errs = validate(form);
     setErrors(errs);
@@ -423,13 +424,13 @@ export default function CheckoutPage() {
         </div>
       </form>
 
-      {/* Sticky mobile order bar — always-visible total + Place Order, like major marketplaces */}
+      {/* Sticky mobile order bar — flush at bottom like Amazon/Flipkart */}
       {!submitting && (
-        <div className="fixed inset-x-0 bottom-[56px] z-40 border-t border-gold-400/40 bg-ivory-100/95 px-4 py-3 backdrop-blur lg:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-50 border-t border-gold-400/40 bg-white/98 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(49,10,24,0.10)] backdrop-blur lg:hidden">
           <div className="flex items-center gap-3">
             <div className="min-w-0">
               <p className="text-[0.68rem] uppercase tracking-widest2 text-indigo-500">Total</p>
-              <p className="font-heading text-lg leading-tight text-indigo-800">
+              <p className="font-heading text-lg font-bold leading-tight tabular-nums text-indigo-900">
                 ₹{displayTotals.total.toLocaleString('en-IN')}
                 {discount > 0 && (
                   <span className="ml-1.5 text-xs font-normal text-gold-600 line-through">
@@ -439,10 +440,10 @@ export default function CheckoutPage() {
               </p>
             </div>
             <button
-              type="submit"
-              form="checkout-form"
+              type="button"
+              onClick={() => void submit()}
               disabled={submitting || !fallbackMethod}
-              className="btn-gold shrink-0 flex-1 disabled:opacity-50"
+              className="btn-gold shrink-0 flex-1 font-semibold disabled:opacity-50"
             >
               <Lock className="h-4 w-4" aria-hidden="true" />
               {submitting ? 'Placing…' : 'Place Order'}
