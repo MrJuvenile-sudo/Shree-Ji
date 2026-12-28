@@ -1,9 +1,12 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
+  ArrowUpRight,
   BellRing,
   Boxes,
+  Check,
+  ChevronDown,
   ClipboardList,
   Home,
   Image as ImageIcon,
@@ -13,6 +16,7 @@ import {
   PackageCheck,
   PartyPopper,
   RefreshCw,
+  Search,
   ShieldCheck,
   Settings,
   Sparkles,
@@ -23,6 +27,7 @@ import {
   BookOpen,
   Wallet,
   Wand2,
+  X,
 } from 'lucide-react';
 import Logo from '@/components/Logo';
 import CustomOrdersAdmin from '@/components/CustomOrdersAdmin';
@@ -312,6 +317,22 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [adminSearch, setAdminSearch] = useState('');
+  const [adminSearchFocused, setAdminSearchFocused] = useState(false);
+  const [focusedOrderId, setFocusedOrderId] = useState<string | null>(null);
+  const [focusedProductId, setFocusedProductId] = useState<string | null>(null);
+  const adminSearchRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!adminSearchFocused) return;
+    const onOutside = (e: MouseEvent) => {
+      if (adminSearchRef.current && !adminSearchRef.current.contains(e.target as Node)) {
+        setAdminSearchFocused(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [adminSearchFocused]);
 
   const canManageCatalogue = role === 'owner' || role === 'manager';
   const canManageOrders = true;
@@ -405,7 +426,7 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
 
   const refresh = () => loadData();
 
-  const navGroups: { heading: string; items: NavItem[] }[] = [
+  const navGroups: { heading: string; items: NavItem[] }[] = useMemo(() => [
     { heading: '', items: [{ tab: 'overview', label: 'Overview', Icon: LayoutDashboard, show: true }] },
     { heading: 'Catalogue', items: [
       { tab: 'catalogue', label: 'Catalogue', Icon: Boxes, show: canManageCatalogue },
@@ -430,42 +451,211 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
       { tab: 'settings', label: 'Site settings', Icon: Settings, show: canManageContent },
       { tab: 'staff', label: 'Staff', Icon: Users, show: isOwner },
     ] },
-  ];
+  ], [canManageCatalogue, canManageOrders, canManageContent, isOwner]);
+
+  const trimmedAdminQ = adminSearch.trim().toLowerCase();
+  const universalResults = useMemo(() => {
+    const visibleTabs = navGroups.flatMap((g) => g.items).filter((item) => item.show);
+    const quickActions = [
+      ...visibleTabs.map((item) => ({
+        id: `tab-${item.tab}`,
+        label: item.label,
+        subtitle: `Open ${item.label} section`,
+        tab: item.tab,
+      })),
+      ...(canManageOrders
+        ? [
+            { id: 'act-verify', label: 'Verify Pending Payments', subtitle: 'Orders waiting for UPI / WhatsApp approval', tab: 'orders' as Tab },
+            { id: 'act-upi', label: 'UPI / WhatsApp / COD Settings', subtitle: 'Configure checkout payment methods', tab: 'payments' as Tab },
+          ]
+        : []),
+      ...(canManageCatalogue
+        ? [
+            { id: 'act-newprod', label: 'Add New Product', subtitle: 'Create a product with sizes and stock', tab: 'catalogue' as Tab },
+            { id: 'act-coupon', label: 'Create Promo Coupon', subtitle: 'Add discount codes like RADHE10', tab: 'coupons' as Tab },
+          ]
+        : []),
+    ];
+
+    if (!trimmedAdminQ) {
+      return {
+        links: quickActions.slice(0, 6),
+        orders: [] as OrderRow[],
+        products: [] as ProductRow[],
+        coupons: [] as CouponRow[],
+        categories: [] as CategoryRow[],
+        collections: [] as CollectionRow[],
+        requests: [] as DesignRequestRow[],
+        staff: [] as StaffRow[],
+      };
+    }
+
+    const matchText = (val: string | null | undefined) => (val ?? '').toLowerCase().includes(trimmedAdminQ);
+
+    return {
+      links: quickActions
+        .filter((a) => matchText(a.label) || matchText(a.subtitle))
+        .slice(0, 6),
+      orders: orders
+        .filter(
+          (o) =>
+            matchText(o.order_number) ||
+            matchText(o.full_name) ||
+            matchText(o.email) ||
+            matchText(o.payment_reference) ||
+            matchText(o.payment_method) ||
+            matchText(o.status) ||
+            String(o.total).includes(trimmedAdminQ)
+        )
+        .slice(0, 5),
+      products: products
+        .filter(
+          (p) =>
+            matchText(p.name) ||
+            matchText(p.slug) ||
+            matchText(p.theme_line) ||
+            matchText(p.audience) ||
+            (p.colours ?? []).some((c) => matchText(c)) ||
+            (p.product_variants ?? []).some((v) => matchText(v.sku) || matchText(v.size))
+        )
+        .slice(0, 5),
+      coupons: coupons.filter((c) => matchText(c.code)).slice(0, 3),
+      categories: categories.filter((c) => matchText(c.label) || matchText(c.slug)).slice(0, 3),
+      collections: collections.filter((c) => matchText(c.label) || matchText(c.slug)).slice(0, 3),
+      requests: requests.filter((r) => matchText(r.email) || matchText(r.message) || matchText(r.size)).slice(0, 3),
+      staff: staff.filter((s) => matchText(s.email) || matchText(s.role)).slice(0, 3),
+    };
+  }, [navGroups, trimmedAdminQ, canManageOrders, canManageCatalogue, orders, products, coupons, categories, collections, requests, staff]);
+
+  const jumpToTab = (nextTab: Tab, opts?: { orderId?: string; productId?: string }) => {
+    setTab(nextTab);
+    setFocusedOrderId(opts?.orderId ?? null);
+    setFocusedProductId(opts?.productId ?? null);
+    setAdminSearchFocused(false);
+    setAdminSearch('');
+  };
 
   return (
-    <div className="min-h-screen bg-cream-200 text-indigo-800">
-      <header className="sticky top-0 z-40 border-b border-gold-400/25 bg-gradient-to-r from-indigo-900 via-indigo-800 to-peacock text-ivory-100 shadow-sm">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-10">
-          <div className="flex items-center gap-3 sm:gap-4">
-            <Logo variant="light" className="max-w-[130px] sm:max-w-[150px]" />
-            <span className="hidden h-6 w-px bg-gold-300/40 sm:block" />
-            <span className="hidden text-xs font-medium uppercase tracking-widest2 text-gold-300/90 sm:block">Control Centre</span>
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* Maroon Top Bar with Universal Admin Search */}
+      <header className="sticky top-0 z-40 border-b border-gold-400/30 bg-[#64152F] text-ivory-100 shadow-sm">
+        <div ref={adminSearchRef} className="mx-auto max-w-[1440px] px-4 py-2.5 sm:px-6 lg:px-10">
+          <div className="flex items-center justify-between gap-3 lg:gap-6">
+            <div className="flex shrink-0 items-center gap-3">
+              <Logo variant="light" className="max-w-[115px] sm:max-w-[135px]" />
+              <span className="hidden h-5 w-px bg-gold-300/35 sm:block" />
+              <span className="hidden text-[0.68rem] font-semibold uppercase tracking-widest2 text-gold-300 sm:block">
+                Admin
+              </span>
+            </div>
+
+            {/* Desktop Universal Search Bar */}
+            <div className="relative hidden max-w-xl flex-1 md:block">
+              <div className="flex items-center overflow-hidden rounded-lg border border-white/20 bg-white text-slate-900 shadow-sm focus-within:ring-2 focus-within:ring-gold-300">
+                <Search className="ml-3 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={adminSearch}
+                  onFocus={() => setAdminSearchFocused(true)}
+                  onChange={(e) => {
+                    setAdminSearch(e.target.value);
+                    setAdminSearchFocused(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setAdminSearchFocused(false);
+                  }}
+                  placeholder="Search anything — orders, UTR, products, coupons, settings…"
+                  aria-label="Universal admin search"
+                  className="h-9 w-full bg-transparent px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                />
+                {adminSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setAdminSearch('')}
+                    aria-label="Clear admin search"
+                    className="px-2.5 text-slate-400 hover:text-slate-700"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              {adminSearchFocused && (
+                <div className="absolute inset-x-0 top-full z-50 mt-1.5 max-h-[75vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 text-slate-900 shadow-xl">
+                  <AdminSearchPanel
+                    query={trimmedAdminQ}
+                    results={universalResults}
+                    onSelectTab={jumpToTab}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+              <Link
+                to="/"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-gold-400/40 bg-white/10 px-3 text-xs font-medium text-ivory-100 transition-colors hover:border-gold-300 hover:bg-white/20"
+              >
+                <Store className="h-3.5 w-3.5 text-gold-300" aria-hidden="true" />
+                <span className="hidden sm:inline">View Site</span>
+              </Link>
+              <span className="hidden text-right xl:block">
+                <span className="block text-xs font-semibold text-ivory-100">{ROLE_LABELS[role]}</span>
+                <span className="block text-[0.68rem] text-ivory-200/80">{email}</span>
+              </span>
+              <button
+                onClick={() => onSignOut()}
+                aria-label="Sign out"
+                title="Sign out"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 text-ivory-100 transition-colors hover:border-gold-300 hover:bg-white/10"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <Link
-              to="/"
-              className="inline-flex min-h-[36px] items-center gap-1.5 border border-gold-400/40 bg-ivory-100/10 px-3 text-xs font-medium text-ivory-100 transition-colors hover:border-gold-300 hover:bg-ivory-100/20 lg:hidden"
-            >
-              <Store className="h-3.5 w-3.5 text-gold-300" aria-hidden="true" /> Store
-            </Link>
-            <span className="hidden text-right sm:block">
-              <span className="block text-xs font-semibold text-ivory-100">{ROLE_LABELS[role]}</span>
-              <span className="block text-[0.68rem] text-ivory-200/70">{email}</span>
-            </span>
-            <button
-              onClick={() => onSignOut()}
-              aria-label="Sign out"
-              title="Sign out"
-              className="flex h-10 w-10 items-center justify-center border border-ivory-200/25 text-ivory-200 transition-colors hover:border-gold-300 hover:text-gold-300"
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-            </button>
+
+          {/* Mobile Universal Search Bar */}
+          <div className="relative mt-2.5 md:hidden">
+            <div className="flex items-center overflow-hidden rounded-lg bg-white text-slate-900 shadow-sm">
+              <Search className="ml-3 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+              <input
+                type="search"
+                value={adminSearch}
+                onFocus={() => setAdminSearchFocused(true)}
+                onChange={(e) => {
+                  setAdminSearch(e.target.value);
+                  setAdminSearchFocused(true);
+                }}
+                placeholder="Search orders, products, payments, pages…"
+                aria-label="Universal admin search"
+                className="h-9 w-full bg-transparent px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              />
+              {adminSearch && (
+                <button
+                  type="button"
+                  onClick={() => setAdminSearch('')}
+                  aria-label="Clear search"
+                  className="px-2.5 text-slate-400"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            {adminSearchFocused && (
+              <div className="absolute inset-x-0 top-full z-50 mt-1.5 max-h-[65vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 text-slate-900 shadow-xl">
+                <AdminSearchPanel
+                  query={trimmedAdminQ}
+                  results={universalResults}
+                  onSelectTab={jumpToTab}
+                />
+              </div>
+            )}
           </div>
         </div>
       </header>
       <div className="mx-auto flex max-w-[1440px] flex-col lg:flex-row">
         {/* Mobile compact horizontal tab strip */}
-        <div className="border-b border-gold-400/30 bg-ivory-100 px-3 py-2.5 lg:hidden">
+        <div className="border-b border-slate-200 bg-white px-3 py-2.5 lg:hidden">
           <nav className="no-scrollbar flex gap-1.5 overflow-x-auto" aria-label="Admin sections mobile">
             {navGroups.flatMap((g) => g.items).filter((item) => item.show).map((item) => {
               const active = tab === item.tab;
@@ -473,12 +663,12 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
               return (
                 <button
                   key={item.tab}
-                  onClick={() => setTab(item.tab)}
+                  onClick={() => jumpToTab(item.tab)}
                   aria-current={active ? 'page' : undefined}
-                  className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                  className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
                     active
-                      ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-sm'
-                      : 'border-indigo-700/20 bg-cream-200/60 text-indigo-700 hover:border-gold-400'
+                      ? 'border-[#64152F] bg-[#64152F] text-white shadow-sm'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -495,17 +685,17 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
         </div>
 
         {/* Desktop sticky sidebar */}
-        <aside className="hidden border-r border-gold-400/30 bg-ivory-100 lg:sticky lg:top-[69px] lg:block lg:max-h-[calc(100vh-69px)] lg:w-72 lg:shrink-0 lg:self-start lg:overflow-y-auto">
-          <nav className="space-y-0.5 p-4" aria-label="Admin sections">
+        <aside className="hidden border-r border-slate-200 bg-white lg:sticky lg:top-[61px] lg:block lg:max-h-[calc(100vh-61px)] lg:w-64 lg:shrink-0 lg:self-start lg:overflow-y-auto">
+          <nav className="space-y-0.5 p-3" aria-label="Admin sections">
             {navGroups.map((group) => (
               <Fragment key={group.heading || 'main'}>
-                {group.heading !== '' && <p className="px-4 pb-1 pt-5 text-[0.65rem] font-semibold uppercase tracking-widest2 text-gold-600">{group.heading}</p>}
+                {group.heading !== '' && <p className="px-3 pb-1 pt-4 text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">{group.heading}</p>}
                 {group.items.filter((item) => item.show).map((item) => (
                   <AdminNavButton
                     key={item.tab}
                     tab={item.tab}
                     active={tab}
-                    setTab={setTab}
+                    setTab={(t) => jumpToTab(t)}
                     Icon={item.Icon}
                     badge={item.tab === 'orders' && pendingVerificationCount > 0 ? pendingVerificationCount : undefined}
                   >
@@ -515,42 +705,181 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
               </Fragment>
             ))}
           </nav>
-          <div className="border-t border-gold-400/20 p-4">
-            <Link
-              to="/"
-              className="group flex items-center justify-between gap-2 border border-gold-400/40 bg-cream-200 px-4 py-3 text-sm font-medium text-indigo-800 transition-colors hover:border-gold-400 hover:bg-gold-400/10"
-            >
-              <span className="flex items-center gap-2">
-                <Store className="h-4 w-4 text-gold-600 transition-colors group-hover:text-pink-600" aria-hidden="true" />
-                View storefront
-              </span>
-              <ArrowRight className="h-4 w-4 text-gold-600 transition-transform group-hover:translate-x-0.5 group-hover:text-pink-600" aria-hidden="true" />
-            </Link>
-            <div className="mt-4 flex items-start gap-2.5 px-1">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-800 font-heading text-sm font-bold text-gold-300" aria-hidden="true">{(email[0] ?? 'S').toUpperCase()}</span>
+          <div className="border-t border-slate-100 p-3">
+            <div className="flex items-center gap-2.5 rounded-lg bg-slate-50 px-3 py-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#64152F] font-heading text-xs font-bold text-gold-300" aria-hidden="true">{(email[0] ?? 'S').toUpperCase()}</span>
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-indigo-900">{ROLE_LABELS[role]} workspace</p>
-                <p className="truncate text-[0.68rem] leading-relaxed text-indigo-500" title={email}>{email}</p>
+                <p className="text-xs font-semibold text-slate-900">{ROLE_LABELS[role]}</p>
+                <p className="truncate text-[0.68rem] text-slate-500" title={email}>{email}</p>
               </div>
             </div>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-10">
-          <div className="mb-7 flex flex-wrap items-end justify-between gap-4 border-b border-gold-400/25 pb-5">
+        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
             <div>
-              <p className="eyebrow text-gold-600">SHREEJI operations · {formattedNow}</p>
-              <h1 className="mt-1.5 font-heading text-3xl font-bold text-indigo-900 sm:text-4xl">
+              <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-slate-400">SHREEJI Admin · {formattedNow}</p>
+              <h1 className="mt-1 font-heading text-2xl font-bold text-slate-900 sm:text-3xl">
                 {tab === 'overview' ? `${greeting}, ${ROLE_LABELS[role]}.` : TAB_TITLES[tab]}
               </h1>
             </div>
-            <button onClick={refresh} className="btn-outline min-h-[40px] px-4 text-xs">
+            <button onClick={refresh} className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50">
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
             </button>
           </div>
-          {error && <p className="mb-6 border border-rust-200 bg-rust-50 px-4 py-3 text-sm text-rust-600" role="alert">{error}</p>}
-          {loading ? <AdminSkeleton /> : tab === 'overview' ? <Overview totals={totals} products={products} orders={orders} onNavigate={setTab} pendingVerifyCount={pendingVerificationCount} canManageCatalogue={canManageCatalogue} /> : tab === 'catalogue' ? <Catalogue products={products} categories={categories} collections={collections} onRefresh={refresh} /> : tab === 'categories' ? <CategoriesAdmin categories={categories} onRefresh={refresh} /> : tab === 'collections' ? <CollectionsAdmin collections={collections} onRefresh={refresh} /> : tab === 'homepage' ? <HomepageAdmin canEdit={canManageContent} /> : tab === 'orders' ? <Orders orders={orders} onRefresh={refresh} canDelete={isOwner} /> : tab === 'payments' ? <PaymentsAdmin canEdit={canManageCatalogue} /> : tab === 'custom' ? <CustomOrdersAdmin role={role} /> : tab === 'coupons' ? <Coupons coupons={coupons} onRefresh={refresh} /> : tab === 'campaigns' ? <CampaignsAdmin products={products} onRefresh={refresh} /> : tab === 'notifications' ? <NotificationsAdmin /> : tab === 'verses' ? <VersesAdmin verses={verses} divineNames={divineNames} onRefresh={refresh} /> : tab === 'media' ? <MediaAdmin media={media} onRefresh={refresh} /> : tab === 'settings' ? <SiteSettingsAdmin /> : tab === 'staff' ? <StaffAdmin staff={staff} onRefresh={refresh} /> : <DesignRequests requests={requests} onRefresh={refresh} />}
+          {error && <p className="mb-6 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">{error}</p>}
+          {loading ? <AdminSkeleton /> : tab === 'overview' ? <Overview totals={totals} products={products} orders={orders} onNavigate={(t) => jumpToTab(t)} pendingVerifyCount={pendingVerificationCount} canManageCatalogue={canManageCatalogue} /> : tab === 'catalogue' ? <Catalogue products={products} categories={categories} collections={collections} onRefresh={refresh} focusedProductId={focusedProductId} /> : tab === 'categories' ? <CategoriesAdmin categories={categories} onRefresh={refresh} /> : tab === 'collections' ? <CollectionsAdmin collections={collections} onRefresh={refresh} /> : tab === 'homepage' ? <HomepageAdmin canEdit={canManageContent} /> : tab === 'orders' ? <Orders orders={orders} onRefresh={refresh} canDelete={isOwner} focusedOrderId={focusedOrderId} /> : tab === 'payments' ? <PaymentsAdmin canEdit={canManageCatalogue} onOpenOrders={() => jumpToTab('orders')} /> : tab === 'custom' ? <CustomOrdersAdmin role={role} /> : tab === 'coupons' ? <Coupons coupons={coupons} onRefresh={refresh} /> : tab === 'campaigns' ? <CampaignsAdmin products={products} onRefresh={refresh} /> : tab === 'notifications' ? <NotificationsAdmin /> : tab === 'verses' ? <VersesAdmin verses={verses} divineNames={divineNames} onRefresh={refresh} /> : tab === 'media' ? <MediaAdmin media={media} onRefresh={refresh} /> : tab === 'settings' ? <SiteSettingsAdmin /> : tab === 'staff' ? <StaffAdmin staff={staff} onRefresh={refresh} /> : <DesignRequests requests={requests} onRefresh={refresh} />}
         </main>
       </div>
+    </div>
+  );
+}
+
+function AdminSearchPanel({
+  query,
+  results,
+  onSelectTab,
+}: {
+  query: string;
+  results: {
+    links: { id: string; label: string; subtitle: string; tab: Tab }[];
+    orders: OrderRow[];
+    products: ProductRow[];
+    coupons: CouponRow[];
+    categories: CategoryRow[];
+    collections: CollectionRow[];
+    requests: DesignRequestRow[];
+    staff: StaffRow[];
+  };
+  onSelectTab: (tab: Tab, opts?: { orderId?: string; productId?: string }) => void;
+}) {
+  const hasAny =
+    results.links.length > 0 ||
+    results.orders.length > 0 ||
+    results.products.length > 0 ||
+    results.coupons.length > 0 ||
+    results.categories.length > 0 ||
+    results.collections.length > 0 ||
+    results.requests.length > 0 ||
+    results.staff.length > 0;
+
+  if (!hasAny) {
+    return (
+      <p className="py-4 text-center text-xs text-slate-500">
+        No matching sections, orders, or items for “{query}”.
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-3 text-left">
+      {results.links.length > 0 && (
+        <div>
+          <p className="px-2 text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">
+            {query ? 'Matching Pages & Quick Actions' : 'Quick Links'}
+          </p>
+          <div className="mt-1.5 grid gap-1 sm:grid-cols-2">
+            {results.links.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.tab)}
+                className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-slate-50"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-xs font-semibold text-slate-900">{item.label}</span>
+                  <span className="block truncate text-[0.68rem] text-slate-500">{item.subtitle}</span>
+                </span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {results.orders.length > 0 && (
+        <div className="border-t border-slate-100 pt-2.5">
+          <p className="px-2 text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">Orders</p>
+          <div className="mt-1 space-y-1">
+            {results.orders.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                onClick={() => onSelectTab('orders', { orderId: o.id })}
+                className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-slate-50"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-slate-900">
+                    {o.order_number} · {o.full_name}
+                  </p>
+                  <p className="truncate text-[0.68rem] text-slate-500">
+                    {o.status.replace(/_/g, ' ')} · {o.payment_method.toUpperCase()}
+                    {o.payment_reference ? ` · UTR ${o.payment_reference}` : ''}
+                  </p>
+                </div>
+                <span className="shrink-0 text-xs font-bold tabular-nums text-slate-900">{formatMoney(o.total)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {results.products.length > 0 && (
+        <div className="border-t border-slate-100 pt-2.5">
+          <p className="px-2 text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">Products</p>
+          <div className="mt-1 space-y-1">
+            {results.products.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => onSelectTab('catalogue', { productId: p.id })}
+                className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-slate-50"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-slate-900">{p.name}</p>
+                  <p className="truncate text-[0.68rem] text-slate-500">
+                    {p.audience} · {p.is_published ? 'Published' : 'Hidden'}
+                  </p>
+                </div>
+                <span className="shrink-0 text-xs font-bold tabular-nums text-slate-900">{formatMoney(p.sale_price ?? p.price)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {(results.coupons.length > 0 || results.categories.length > 0 || results.collections.length > 0 || results.requests.length > 0 || results.staff.length > 0) && (
+        <div className="border-t border-slate-100 pt-2.5">
+          <p className="px-2 text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">Other Matches</p>
+          <div className="mt-1 flex flex-wrap gap-1.5 px-2">
+            {results.coupons.map((c) => (
+              <button key={c.id} type="button" onClick={() => onSelectTab('coupons')} className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800 hover:border-[#64152F]">
+                Coupon: {c.code}
+              </button>
+            ))}
+            {results.categories.map((c) => (
+              <button key={c.id} type="button" onClick={() => onSelectTab('categories')} className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800 hover:border-[#64152F]">
+                Category: {c.label}
+              </button>
+            ))}
+            {results.collections.map((c) => (
+              <button key={c.id} type="button" onClick={() => onSelectTab('collections')} className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800 hover:border-[#64152F]">
+                Collection: {c.label}
+              </button>
+            ))}
+            {results.requests.map((r) => (
+              <button key={r.id} type="button" onClick={() => onSelectTab('requests')} className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800 hover:border-[#64152F]">
+                Design Request: {r.email || r.size}
+              </button>
+            ))}
+            {results.staff.map((s) => (
+              <button key={s.user_id} type="button" onClick={() => onSelectTab('staff')} className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800 hover:border-[#64152F]">
+                Staff: {s.email}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -561,14 +890,14 @@ function AdminNavButton({ tab, active, setTab, Icon, badge, children }: { tab: T
     <button
       onClick={() => setTab(tab)}
       aria-current={isActive ? 'page' : undefined}
-      className={`flex min-h-[44px] w-full min-w-0 items-center justify-between gap-2.5 border-l-2 px-4 py-2 text-left text-sm font-medium leading-tight transition-colors ${isActive ? 'border-gold-400 bg-indigo-800 text-ivory-100' : 'border-transparent text-indigo-600 hover:border-gold-400/30 hover:bg-cream-300 hover:text-indigo-900'}`}
+      className={`flex min-h-[40px] w-full min-w-0 items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium leading-tight transition-colors ${isActive ? 'bg-[#64152F] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}
     >
       <span className="flex min-w-0 items-center gap-2.5">
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="truncate">{children}</span>
       </span>
       {badge !== undefined && badge > 0 && (
-        <span className="shrink-0 rounded-full bg-gold-400 px-2 py-0.5 text-[0.65rem] font-bold tabular-nums text-indigo-900">
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[0.65rem] font-bold tabular-nums ${isActive ? 'bg-gold-400 text-indigo-900' : 'bg-amber-100 text-amber-800'}`}>
           {badge}
         </span>
       )}
@@ -596,7 +925,7 @@ function buildTrend(orders: OrderRow[]): { date: string; label: string; revenue:
 }
 
 function AdminSkeleton() {
-  return <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4" aria-busy="true">{Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-32 animate-pulse bg-cream-300" />)}</div>;
+  return <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4" aria-busy="true">{Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-28 animate-pulse rounded-xl bg-slate-200/70" />)}</div>;
 }
 
 function Overview({
@@ -623,19 +952,19 @@ function Overview({
     { label: 'Low-stock sizes', value: totals.lowStock.toString(), Icon: ShieldCheck, target: (canManageCatalogue ? 'catalogue' : 'overview') as Tab },
   ];
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map(({ label, value, Icon, target }) => (
           <button
             key={label}
             type="button"
             onClick={() => onNavigate(target)}
-            className="border border-gold-400/35 bg-ivory-100 p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-gold-400 hover:shadow-sm"
+            className="rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#64152F]/40"
           >
-            <Icon className="h-5 w-5 text-gold-600" aria-hidden="true" />
-            <p className="mt-4 text-xs font-semibold uppercase tracking-widest2 text-indigo-500">{label}</p>
-            <p className="mt-1.5 font-heading text-3xl font-bold tabular-nums text-indigo-900">{value}</p>
+            <Icon className="h-5 w-5 text-[#64152F]" aria-hidden="true" />
+            <p className="mt-3 text-[0.7rem] font-bold uppercase tracking-wider text-slate-500">{label}</p>
+            <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-slate-900 sm:text-3xl">{value}</p>
           </button>
         ))}
       </div>
@@ -645,50 +974,50 @@ function Overview({
         <button
           type="button"
           onClick={() => onNavigate('orders')}
-          className="flex items-center justify-between border border-gold-400/35 bg-ivory-100 px-4 py-3.5 text-left transition-colors hover:border-gold-400 hover:bg-cream-200/50"
+          className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-left shadow-sm transition-colors hover:border-[#64152F]/40 hover:bg-slate-50"
         >
           <span>
-            <span className="block text-sm font-semibold text-indigo-900">Manage Orders</span>
-            <span className="block text-xs text-indigo-500">
+            <span className="block text-sm font-semibold text-slate-900">Manage Orders</span>
+            <span className="block text-xs text-slate-500">
               {pendingVerifyCount > 0 ? `${pendingVerifyCount} awaiting verification` : 'View & update order status'}
             </span>
           </span>
-          <ArrowRight className="h-4 w-4 shrink-0 text-gold-600" aria-hidden="true" />
+          <ArrowRight className="h-4 w-4 shrink-0 text-[#64152F]" aria-hidden="true" />
         </button>
         <button
           type="button"
           onClick={() => onNavigate('payments')}
-          className="flex items-center justify-between border border-gold-400/35 bg-ivory-100 px-4 py-3.5 text-left transition-colors hover:border-gold-400 hover:bg-cream-200/50"
+          className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-left shadow-sm transition-colors hover:border-[#64152F]/40 hover:bg-slate-50"
         >
           <span>
-            <span className="block text-sm font-semibold text-indigo-900">Payment Settings</span>
-            <span className="block text-xs text-indigo-500">UPI, WhatsApp &amp; COD controls</span>
+            <span className="block text-sm font-semibold text-slate-900">Payment Settings</span>
+            <span className="block text-xs text-slate-500">UPI, WhatsApp &amp; COD controls</span>
           </span>
-          <ArrowRight className="h-4 w-4 shrink-0 text-gold-600" aria-hidden="true" />
+          <ArrowRight className="h-4 w-4 shrink-0 text-[#64152F]" aria-hidden="true" />
         </button>
         {canManageCatalogue && (
           <>
             <button
               type="button"
               onClick={() => onNavigate('catalogue')}
-              className="flex items-center justify-between border border-gold-400/35 bg-ivory-100 px-4 py-3.5 text-left transition-colors hover:border-gold-400 hover:bg-cream-200/50"
+              className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-left shadow-sm transition-colors hover:border-[#64152F]/40 hover:bg-slate-50"
             >
               <span>
-                <span className="block text-sm font-semibold text-indigo-900">Product Catalogue</span>
-                <span className="block text-xs text-indigo-500">{products.length} product{products.length === 1 ? '' : 's'} in store</span>
+                <span className="block text-sm font-semibold text-slate-900">Product Catalogue</span>
+                <span className="block text-xs text-slate-500">{products.length} product{products.length === 1 ? '' : 's'} in store</span>
               </span>
-              <ArrowRight className="h-4 w-4 shrink-0 text-gold-600" aria-hidden="true" />
+              <ArrowRight className="h-4 w-4 shrink-0 text-[#64152F]" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={() => onNavigate('campaigns')}
-              className="flex items-center justify-between border border-gold-400/35 bg-ivory-100 px-4 py-3.5 text-left transition-colors hover:border-gold-400 hover:bg-cream-200/50"
+              className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-left shadow-sm transition-colors hover:border-[#64152F]/40 hover:bg-slate-50"
             >
               <span>
-                <span className="block text-sm font-semibold text-indigo-900">Festivals &amp; Offers</span>
-                <span className="block text-xs text-indigo-500">Manage sale banners</span>
+                <span className="block text-sm font-semibold text-slate-900">Festivals &amp; Offers</span>
+                <span className="block text-xs text-slate-500">Manage sale banners</span>
               </span>
-              <ArrowRight className="h-4 w-4 shrink-0 text-gold-600" aria-hidden="true" />
+              <ArrowRight className="h-4 w-4 shrink-0 text-[#64152F]" aria-hidden="true" />
             </button>
           </>
         )}
@@ -696,36 +1025,36 @@ function Overview({
 
       {/* Recent Orders Snapshot */}
       {orders.length > 0 && (
-        <section className="border border-gold-400/30 bg-ivory-100 p-5 sm:p-6">
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-heading text-xl font-semibold text-indigo-900">Latest Orders</h2>
-              <p className="text-xs text-indigo-500">Most recent customer orders</p>
+              <h2 className="font-heading text-lg font-bold text-slate-900">Latest Orders</h2>
+              <p className="text-xs text-slate-500">Most recent customer orders</p>
             </div>
-            <button type="button" onClick={() => onNavigate('orders')} className="btn-outline min-h-[36px] px-3 text-xs">
+            <button type="button" onClick={() => onNavigate('orders')} className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100">
               Open Orders <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
-          <div className="mt-4 divide-y divide-gold-400/20">
+          <div className="mt-4 divide-y divide-slate-100">
             {orders.slice(0, 5).map((o) => (
               <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
                 <div>
-                  <span className="font-semibold text-indigo-900">{o.order_number}</span>
-                  <span className="ml-2 text-xs text-indigo-500">· {o.full_name}</span>
+                  <span className="font-semibold text-slate-900">{o.order_number}</span>
+                  <span className="ml-2 text-xs text-slate-500">· {o.full_name}</span>
                 </div>
                 <div className="flex items-center gap-2.5">
-                  <span className="rounded-sm bg-cream-200 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-indigo-800">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-slate-700">
                     {o.status.replace(/_/g, ' ')}
                   </span>
-                  <span className="font-semibold tabular-nums text-indigo-900">{formatMoney(o.total)}</span>
+                  <span className="font-bold tabular-nums text-slate-900">{formatMoney(o.total)}</span>
                 </div>
               </div>
             ))}
           </div>
         </section>
       )}
-    <section className="border border-gold-400/30 bg-ivory-100 p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="font-heading text-2xl">Last 14 days</h2><p className="text-xs text-indigo-500">Paid revenue and order count per day</p></div>
+    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="font-heading text-lg font-bold text-slate-900">Last 14 days</h2><p className="text-xs text-slate-500">Paid revenue and order count per day</p></div>
       <div className="mt-5 flex items-end gap-1.5 sm:gap-2.5" role="img" aria-label="Daily paid revenue for the last 14 days">
         {trend.map((day) => {
           const height = Math.max(2, Math.round((day.revenue / peak) * 96));
@@ -734,35 +1063,39 @@ function Overview({
               <div className="flex w-full items-end justify-center" style={{ height: 112 }}>
                 {day.count > 0 ? (
                   <div
-                    className="w-full bg-indigo-800 transition-colors hover:bg-pink-600"
+                    className="w-full rounded-t bg-[#64152F] transition-colors hover:bg-gold-500"
                     style={{ height }}
                     title={`${day.date}: ${formatMoney(day.revenue)} from ${day.count} paid order${day.count === 1 ? '' : 's'}`}
                   />
                 ) : (
-                  <div className="h-0.5 w-full bg-cream-300" title={`${day.date}: no paid orders`} />
+                  <div className="h-0.5 w-full bg-slate-200" title={`${day.date}: no paid orders`} />
                 )}
               </div>
-              <span className="text-[0.6rem] text-indigo-500">{day.label}</span>
+              <span className="text-[0.6rem] text-slate-400">{day.label}</span>
             </div>
           );
         })}
       </div>
-      {trend.every((day) => day.count === 0) && <p className="mt-3 text-xs italic text-indigo-500">No paid orders in this window yet — bars appear as payments are verified.</p>}
+      {trend.every((day) => day.count === 0) && <p className="mt-3 text-xs italic text-slate-500">No paid orders in this window yet — bars appear as payments are verified.</p>}
     </section>
-    <section className="border border-gold-400/30 bg-ivory-100 p-6">
-      <h2 className="font-heading text-xl font-semibold text-indigo-900">Catalogue pulse</h2>
-      <div className="mt-4 grid gap-4 text-sm text-indigo-600 sm:grid-cols-2">
-        <p className="flex justify-between border border-gold-400/20 bg-cream-200/40 p-3.5"><span>Published products</span><strong className="tabular-nums text-indigo-900">{products.filter((product) => product.is_published).length}</strong></p>
-        <p className="flex justify-between border border-gold-400/20 bg-cream-200/40 p-3.5"><span>Out-of-stock sizes</span><strong className="tabular-nums text-indigo-900">{products.flatMap((product) => product.product_variants ?? []).filter((variant) => variant.stock === 0).length}</strong></p>
+    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <h2 className="font-heading text-lg font-bold text-slate-900">Catalogue pulse</h2>
+      <div className="mt-4 grid gap-3 text-sm text-slate-600 sm:grid-cols-2">
+        <p className="flex justify-between rounded-lg border border-slate-100 bg-slate-50 p-3.5"><span>Published products</span><strong className="tabular-nums text-slate-900">{products.filter((product) => product.is_published).length}</strong></p>
+        <p className="flex justify-between rounded-lg border border-slate-100 bg-slate-50 p-3.5"><span>Out-of-stock sizes</span><strong className="tabular-nums text-slate-900">{products.flatMap((product) => product.product_variants ?? []).filter((variant) => variant.stock === 0).length}</strong></p>
       </div>
     </section>
   </div>
   );
 }
 
-function Catalogue({ products, categories, collections, onRefresh }: { products: ProductRow[]; categories: CategoryRow[]; collections: CollectionRow[]; onRefresh: () => void }) {
+function Catalogue({ products, categories, collections, onRefresh, focusedProductId }: { products: ProductRow[]; categories: CategoryRow[]; collections: CollectionRow[]; onRefresh: () => void; focusedProductId?: string | null }) {
   const [actionError, setActionError] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(focusedProductId ?? null);
+
+  useEffect(() => {
+    if (focusedProductId) setExpandedId(focusedProductId);
+  }, [focusedProductId]);
   const deleteProduct = async (product: ProductRow) => {
     if (!window.confirm(`Permanently delete "${product.name}" with all its sizes and stock? This cannot be undone.`)) return;
     setActionError(null);
@@ -781,15 +1114,24 @@ function Catalogue({ products, categories, collections, onRefresh }: { products:
 function ProductSummary({ product, onEdit }: { product: ProductRow; onEdit: () => void }) {
   const archived = product.status === 'archived';
   const onSale = product.sale_price !== null;
+  const totalStock = (product.product_variants ?? []).reduce((sum, variant) => sum + variant.stock, 0);
   return (
-    <div className={`flex flex-wrap items-center justify-between gap-3 border bg-ivory-100 px-4 py-3 ${archived ? 'border-rust-200 opacity-80' : 'border-gold-400/30'}`}>
+    <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3.5 shadow-sm transition-colors hover:border-slate-300 ${archived ? 'border-rose-200 opacity-75' : 'border-slate-200'}`}>
       <div className="min-w-0">
-        <p className="truncate font-heading text-lg text-indigo-900">{product.name}{archived ? ' · Archived' : ''}</p>
-        <p className="mt-0.5 text-xs text-indigo-500">
-          {formatMoney(product.sale_price ?? product.price)}{onSale ? ` (sale, was ${formatMoney(product.price)})` : ''} · {product.is_published ? 'Published' : 'Unpublished'} · {(product.product_variants ?? []).reduce((sum, variant) => sum + variant.stock, 0)} in stock
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="truncate font-heading text-base font-bold text-slate-900">{product.name}</p>
+          {archived && <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[0.62rem] font-semibold text-rose-700">Archived</span>}
+          <span className={`rounded-full px-2 py-0.5 text-[0.62rem] font-semibold ${product.is_published ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+            {product.is_published ? 'Published' : 'Draft'}
+          </span>
+        </div>
+        <p className="mt-0.5 text-xs text-slate-500">
+          {formatMoney(product.sale_price ?? product.price)}{onSale ? ` (sale, was ${formatMoney(product.price)})` : ''} · {totalStock} in stock
         </p>
       </div>
-      <button onClick={onEdit} className="btn-outline text-xs">Edit</button>
+      <button onClick={onEdit} className="inline-flex min-h-[34px] items-center rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 hover:border-[#64152F] hover:bg-white">
+        Edit
+      </button>
     </div>
   );
 }
@@ -1392,10 +1734,15 @@ function orderMatchesFilter(order: OrderRow, filter: OrderFilter): boolean {
   }
 }
 
-function Orders({ orders, onRefresh, canDelete }: { orders: OrderRow[]; onRefresh: () => void; canDelete: boolean }) {
+function Orders({ orders, onRefresh, canDelete, focusedOrderId }: { orders: OrderRow[]; onRefresh: () => void; canDelete: boolean; focusedOrderId?: string | null }) {
   const [filter, setFilter] = useState<OrderFilter>('all');
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
+
+  useEffect(() => {
+    if (focusedOrderId) setFilter('all');
+  }, [focusedOrderId]);
+
   const visible = orders.filter((order) => {
     if (!orderMatchesFilter(order, filter)) return false;
     if (!q) return true;
@@ -1413,29 +1760,29 @@ function Orders({ orders, onRefresh, canDelete }: { orders: OrderRow[]; onRefres
 
   return (
     <section className="space-y-5">
-      {/* Quick Order Summary KPIs */}
+      {/* Clickable Summary KPI Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="border border-gold-400/30 bg-ivory-100 p-4">
-          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-indigo-500">Total Orders</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-indigo-900">{orders.length}</p>
-        </div>
-        <div className="border border-amber-300/60 bg-amber-50/50 p-4">
-          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-amber-800">Needs Action</p>
+        <button type="button" onClick={() => setFilter('all')} className="rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition-colors hover:border-[#64152F]/40">
+          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-slate-500">Total Orders</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-slate-900">{orders.length}</p>
+        </button>
+        <button type="button" onClick={() => setFilter('pending')} className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-left shadow-sm transition-colors hover:border-amber-400">
+          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-amber-800">Needs Action</p>
           <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-amber-900">{pendingCount}</p>
-        </div>
-        <div className="border border-gold-400/30 bg-ivory-100 p-4">
-          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-indigo-500">In Progress</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-indigo-900">{processingCount}</p>
-        </div>
-        <div className="border border-green-700/25 bg-green-50/50 p-4">
-          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-green-800">Paid Revenue</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-green-900">{formatMoney(paidRevenue)}</p>
-        </div>
+        </button>
+        <button type="button" onClick={() => setFilter('processing')} className="rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition-colors hover:border-[#64152F]/40">
+          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-slate-500">In Progress</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-slate-900">{processingCount}</p>
+        </button>
+        <button type="button" onClick={() => setFilter('completed')} className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-left shadow-sm transition-colors hover:border-emerald-400">
+          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-emerald-800">Paid Revenue</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-emerald-900">{formatMoney(paidRevenue)}</p>
+        </button>
       </div>
 
-      {/* Search + Stage Filter Pills */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter orders by stage">
+      {/* Minimalistic Filter Bar + Search */}
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Filter orders by stage">
           {ORDER_FILTERS.map((item) => {
             const count = orders.filter((order) => orderMatchesFilter(order, item.id)).length;
             const active = filter === item.id;
@@ -1444,10 +1791,10 @@ function Orders({ orders, onRefresh, canDelete }: { orders: OrderRow[]; onRefres
                 key={item.id}
                 onClick={() => setFilter(item.id)}
                 aria-pressed={active}
-                className={`min-h-[38px] rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                className={`min-h-[36px] shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
                   active
-                    ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-sm'
-                    : 'border-indigo-700/20 bg-ivory-100 text-indigo-700 hover:border-gold-400'
+                    ? 'border-[#64152F] bg-[#64152F] text-white shadow-sm'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
                 }`}
               >
                 {item.label} ({count})
@@ -1455,18 +1802,29 @@ function Orders({ orders, onRefresh, canDelete }: { orders: OrderRow[]; onRefres
             );
           })}
         </div>
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search order #, name, email, UTR…"
-          aria-label="Search orders"
-          className="min-h-[40px] w-full border border-indigo-700/25 bg-ivory-100 px-3 text-sm text-indigo-900 placeholder:text-indigo-400 focus:border-gold-400 focus:outline-none sm:w-72"
-        />
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter order #, name, UTR…"
+            aria-label="Filter orders"
+            className="min-h-[38px] w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#64152F] focus:bg-white focus:outline-none"
+          />
+        </div>
       </div>
 
-      <div className="space-y-4">
-        {visible.map((order) => <OrderEditor key={order.id} order={order} onSaved={onRefresh} canDelete={canDelete} />)}
+      <div className="space-y-3">
+        {visible.map((order) => (
+          <OrderEditor
+            key={order.id}
+            order={order}
+            onSaved={onRefresh}
+            canDelete={canDelete}
+            defaultExpanded={focusedOrderId === order.id}
+          />
+        ))}
       </div>
       {visible.length === 0 && (
         <EmptyAdmin text={q ? 'No orders match your search.' : filter === 'all' ? 'No orders are available yet.' : `No ${filter} orders right now.`} />
@@ -1475,19 +1833,39 @@ function Orders({ orders, onRefresh, canDelete }: { orders: OrderRow[]; onRefres
   );
 }
 
-function OrderEditor({ order, onSaved, canDelete }: { order: OrderRow; onSaved: () => void; canDelete: boolean }) {
+const QUICK_NEXT_STAGES: { status: OrderStatus; label: string }[] = [
+  { status: 'confirmed', label: 'Confirmed' },
+  { status: 'printing', label: 'Printing' },
+  { status: 'packed', label: 'Packed' },
+  { status: 'shipped', label: 'Shipped' },
+  { status: 'out_for_delivery', label: 'Out for Delivery' },
+  { status: 'delivered', label: 'Delivered' },
+];
+
+function OrderEditor({
+  order,
+  onSaved,
+  canDelete,
+  defaultExpanded = false,
+}: {
+  order: OrderRow;
+  onSaved: () => void;
+  canDelete: boolean;
+  defaultExpanded?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [status, setStatus] = useState<OrderStatus>(order.status);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState<'approve' | 'reject' | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
+
+  useEffect(() => {
+    if (defaultExpanded) setExpanded(true);
+  }, [defaultExpanded]);
+
   const verifyAvailable = order.payment_status === 'pending' && (order.payment_method === 'upi' || order.payment_method === 'whatsapp');
-  const verifyReason = order.payment_status !== 'pending'
-    ? `Payment ${order.payment_status}`
-    : order.payment_method === 'cod'
-      ? 'Cash on Delivery — collect at doorstep'
-      : 'Verify payment manually and set status to Confirmed.';
 
   const remove = async () => {
     if (!window.confirm(`Permanently delete order ${order.order_number} with its payment record and timeline? This cannot be undone.`)) return;
@@ -1499,13 +1877,14 @@ function OrderEditor({ order, onSaved, canDelete }: { order: OrderRow; onSaved: 
     setDeleted(true);
     onSaved();
   };
-  const save = async () => {
+  const save = async (nextStatus?: OrderStatus) => {
+    const targetStatus = nextStatus ?? status;
     setBusy(true);
     setVerifyError(null);
-    const { error } = await supabase.rpc('admin_update_order_status', { p_order_id: order.id, p_status: status, p_note: note });
+    const { error } = await supabase.rpc('admin_update_order_status', { p_order_id: order.id, p_status: targetStatus, p_note: note });
     setBusy(false);
     if (error) setVerifyError(friendlyError(error));
-    else { setNote(''); onSaved(); }
+    else { setStatus(targetStatus); setNote(''); onSaved(); }
   };
   const canVerify = verifyAvailable;
   const methodLabel = order.payment_method === 'cod' ? 'COD' : order.payment_method === 'whatsapp' ? 'WhatsApp' : 'UPI';
@@ -1516,120 +1895,170 @@ function OrderEditor({ order, onSaved, canDelete }: { order: OrderRow; onSaved: 
     setVerifyBusy(null);
     if (error) setVerifyError(friendlyError(error)); else onSaved();
   };
-  const verifyPrompt =
-    order.payment_method === 'whatsapp'
-      ? 'WhatsApp order awaiting confirmation — approve once confirmed with the customer:'
-      : order.payment_reference
-        ? 'Customer submitted a UPI UTR reference — verify in your UPI app, then:'
-        : 'Awaiting UPI payment — approve once received in your UPI app:';
 
   if (deleted) return null;
 
   return (
-    <article className="border border-gold-400/35 bg-ivory-100 p-5 shadow-sm">
-      {/* Header Row */}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gold-400/20 pb-4">
-        <div className="min-w-0">
+    <article className={`overflow-hidden rounded-xl border bg-white shadow-sm transition-all ${defaultExpanded ? 'border-[#64152F] ring-1 ring-[#64152F]/20' : 'border-slate-200 hover:border-slate-300'}`}>
+      {/* Minimalistic 1-Glance Summary Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-heading text-sm font-bold tracking-wide text-gold-700">{order.order_number}</span>
-            <span className="rounded-sm bg-cream-200 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-indigo-800">
+            <span className="font-mono text-xs font-bold text-slate-900 sm:text-sm">{order.order_number}</span>
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wide text-slate-700">
               {order.status.replace(/_/g, ' ')}
             </span>
-            <span className="rounded-sm border border-indigo-700/20 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-indigo-700">
+            <span className="rounded-full border border-slate-200 px-2 py-0.5 text-[0.62rem] font-semibold uppercase text-slate-600">
               {methodLabel}
             </span>
             <span
-              className={`rounded-sm px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider ${
+              className={`rounded-full px-2.5 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wide ${
                 order.payment_status === 'paid'
-                  ? 'bg-green-100 text-green-800'
+                  ? 'bg-emerald-50 text-emerald-700'
                   : order.payment_status === 'failed'
-                    ? 'bg-rust-100 text-rust-700'
-                    : 'bg-amber-100 text-amber-800'
+                    ? 'bg-rose-50 text-rose-700'
+                    : 'bg-amber-50 text-amber-800'
               }`}
             >
               {order.payment_status.replace(/_/g, ' ')}
             </span>
           </div>
-          <h3 className="mt-1.5 font-heading text-xl font-semibold text-indigo-900">{order.full_name}</h3>
-          <p className="mt-0.5 text-xs text-indigo-500">
-            {order.email || 'No email'} · {new Date(order.created_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })}
+          <p className="mt-1.5 truncate text-sm font-semibold text-slate-900">
+            {order.full_name}
+            <span className="ml-2 text-xs font-normal text-slate-500">
+              · {new Date(order.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+              {order.payment_reference ? ` · UTR ${order.payment_reference}` : ''}
+            </span>
           </p>
-          {order.payment_reference && (
-            <p className="mt-1.5 inline-block rounded-sm bg-cream-200/80 px-2.5 py-1 font-mono text-xs text-indigo-900">
-              UTR: <strong>{order.payment_reference}</strong>
-            </p>
-          )}
         </div>
-        <div className="text-right">
-          <p className="font-heading text-2xl font-bold tabular-nums text-indigo-900">{formatMoney(order.total)}</p>
-          {!canVerify && <p className="mt-1 text-[0.68rem] text-indigo-500">{verifyReason}</p>}
-        </div>
-      </div>
 
-      {/* Priority Payment Verification Banner */}
-      {canVerify && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-amber-300 bg-amber-50/70 p-3.5">
-          <span className="text-xs font-medium text-indigo-900">{verifyPrompt}</span>
-          <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <p className="mr-1 font-heading text-lg font-bold tabular-nums text-slate-900 sm:text-xl">
+            {formatMoney(order.total)}
+          </p>
+          {canVerify && (
             <button
+              type="button"
               onClick={() => verify(true)}
               disabled={verifyBusy !== null}
-              className="btn-primary min-h-[38px] bg-green-700 px-4 text-xs hover:bg-green-800"
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
             >
-              {verifyBusy === 'approve' ? 'Confirming…' : 'Approve & Confirm'}
-            </button>
-            <button
-              onClick={() => verify(false)}
-              disabled={verifyBusy !== null}
-              className="min-h-[38px] border border-rust-300 bg-white px-3.5 text-xs font-medium text-rust-600 hover:bg-rust-50"
-            >
-              {verifyBusy === 'reject' ? 'Rejecting…' : 'Reject & Cancel'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Fulfillment Update Row */}
-      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-        <label className="text-xs font-medium text-indigo-600">
-          Order status
-          <select
-            value={status}
-            onChange={(event) => setStatus(event.target.value as OrderStatus)}
-            className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900 sm:w-52"
-          >
-            {ORDER_STATUSES.map((item) => (
-              <option key={item} value={item}>{item.replace(/_/g, ' ')}</option>
-            ))}
-          </select>
-        </label>
-        <label className="flex-1 text-xs font-medium text-indigo-600">
-          Shipment note (visible to customer)
-          <input
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            placeholder="e.g. Dispatched via Delhivery — AWB #123456"
-            className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900"
-          />
-        </label>
-        <div className="flex items-center gap-2">
-          <button onClick={save} disabled={busy} className="btn-primary min-h-[42px] px-5 text-xs">
-            {busy ? 'Saving…' : 'Update Order'}
-          </button>
-          {canDelete && (
-            <button
-              onClick={remove}
-              disabled={busy}
-              title="Owner only: permanently delete test/spam order"
-              className="min-h-[42px] border border-rust-200 px-3 text-xs font-medium text-rust-600 hover:bg-rust-50"
-            >
-              Delete
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              {verifyBusy === 'approve' ? 'Confirming…' : 'Approve'}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+          >
+            <span>Manage</span>
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
         </div>
       </div>
 
-      {verifyError && <p className="mt-3 text-xs font-medium text-rust-600" role="alert">{verifyError}</p>}
+      {/* Expandable Simple Order Controls */}
+      {expanded && (
+        <div className="space-y-4 border-t border-slate-100 bg-slate-50/70 p-4 sm:px-5">
+          {canVerify && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+              <span className="text-xs font-medium text-amber-900">
+                {order.payment_method === 'whatsapp'
+                  ? 'WhatsApp order awaiting confirmation:'
+                  : order.payment_reference
+                    ? `UPI UTR ${order.payment_reference} submitted — verify and approve:`
+                    : 'Awaiting UPI payment confirmation:'}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => verify(true)}
+                  disabled={verifyBusy !== null}
+                  className="inline-flex min-h-[34px] items-center rounded-lg bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700"
+                >
+                  {verifyBusy === 'approve' ? 'Confirming…' : 'Approve & Confirm'}
+                </button>
+                <button
+                  onClick={() => verify(false)}
+                  disabled={verifyBusy !== null}
+                  className="min-h-[34px] rounded-lg border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                >
+                  {verifyBusy === 'reject' ? 'Rejecting…' : 'Reject & Cancel'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 1-Tap Quick Stage Shortcuts */}
+          <div>
+            <p className="mb-1.5 text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">
+              1-Tap Status Update
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_NEXT_STAGES.map((stage) => {
+                const isCurrent = order.status === stage.status;
+                return (
+                  <button
+                    key={stage.status}
+                    type="button"
+                    disabled={busy || isCurrent}
+                    onClick={() => void save(stage.status)}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                      isCurrent
+                        ? 'border-[#64152F] bg-[#64152F] text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-[#64152F]/50 hover:text-slate-900 disabled:opacity-50'
+                    }`}
+                  >
+                    {stage.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <label className="text-xs font-semibold text-slate-700">
+              Status
+              <select
+                value={status}
+                onChange={(event) => setStatus(event.target.value as OrderStatus)}
+                className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 sm:w-44"
+              >
+                {ORDER_STATUSES.map((item) => (
+                  <option key={item} value={item}>{item.replace(/_/g, ' ')}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex-1 text-xs font-semibold text-slate-700">
+              Tracking / customer note (optional)
+              <input
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder="e.g. Dispatched via Delhivery — AWB #123456"
+                className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900"
+              />
+            </label>
+            <div className="flex items-center gap-2">
+              <button onClick={() => void save()} disabled={busy} className="inline-flex min-h-[40px] items-center rounded-lg bg-[#64152F] px-4 text-xs font-bold text-white hover:bg-[#4C0F23] disabled:opacity-60">
+                {busy ? 'Saving…' : 'Save Update'}
+              </button>
+              {canDelete && (
+                <button
+                  onClick={remove}
+                  disabled={busy}
+                  title="Owner only: permanently delete test/spam order"
+                  className="min-h-[40px] rounded-lg border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                >
+                  Delete
+                </button>
+              )}
+            </div>
+          </div>
+
+          {verifyError && <p className="text-xs font-medium text-rose-600" role="alert">{verifyError}</p>}
+        </div>
+      )}
     </article>
   );
 }
@@ -2847,12 +3276,12 @@ function paymentView(status: PaymentRow['status']): { label: string; tone: strin
   return { label: 'Pending', tone: 'border-gold-400/50 text-gold-600' };
 }
 
-function PaymentsAdmin({ canEdit }: { canEdit: boolean }) {
+function PaymentsAdmin({ canEdit, onOpenOrders }: { canEdit: boolean; onOpenOrders: () => void }) {
   const [ledger, setLedger] = useState<PaymentRow[]>([]);
   const [ledgerError, setLedgerError] = useState(false);
   const [filter, setFilter] = useState<PaymentFilter>('all');
   const [query, setQuery] = useState('');
-  const [showSettings, setShowSettings] = useState(true);
+  const [showSettings, setShowSettings] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -2893,60 +3322,73 @@ function PaymentsAdmin({ canEdit }: { canEdit: boolean }) {
   });
 
   return (
-    <div className="space-y-8">
-      {/* Payment Summary KPIs */}
+    <div className="space-y-6">
+      {/* Clean Payment KPI Cards */}
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="border border-green-700/25 bg-green-50/50 p-4">
-          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-green-800">Received Payments</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-green-900">{formatMoney(receivedTotal)}</p>
-          <p className="mt-0.5 text-xs text-green-700">{counts.received} verified transaction{counts.received === 1 ? '' : 's'}</p>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-sm">
+          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-emerald-800">Received Payments</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-emerald-950">{formatMoney(receivedTotal)}</p>
+          <p className="mt-0.5 text-xs text-emerald-700">{counts.received} verified transaction{counts.received === 1 ? '' : 's'}</p>
         </div>
-        <div className="border border-amber-300/60 bg-amber-50/50 p-4">
-          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-amber-800">Pending Verification</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-amber-900">{formatMoney(pendingTotal)}</p>
-          <p className="mt-0.5 text-xs text-amber-700">{counts.pending} awaiting approval in Orders</p>
-        </div>
-        <div className="border border-gold-400/30 bg-ivory-100 p-4">
-          <p className="text-[0.68rem] font-semibold uppercase tracking-wider text-indigo-500">Failed / Rejected</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-indigo-900">{counts.failed}</p>
-          <p className="mt-0.5 text-xs text-indigo-500">Out of {counts.all} total records</p>
+        <button
+          type="button"
+          onClick={onOpenOrders}
+          className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-left shadow-sm transition-colors hover:border-amber-400"
+        >
+          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-amber-800">Pending Verification</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-amber-950">{formatMoney(pendingTotal)}</p>
+          <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-amber-800">
+            {counts.pending} awaiting approval in Orders <ArrowRight className="h-3 w-3" aria-hidden="true" />
+          </p>
+        </button>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-slate-500">Failed / Rejected</p>
+          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-slate-900">{counts.failed}</p>
+          <p className="mt-0.5 text-xs text-slate-500">Out of {counts.all} total records</p>
         </div>
       </div>
 
-      {/* Payment Settings Section (easy access at top) */}
-      <section className="border border-gold-400/35 bg-ivory-100 shadow-sm">
-        <button onClick={() => setShowSettings((current) => !current)} aria-expanded={showSettings} className="flex w-full flex-wrap items-center justify-between gap-3 p-5 text-left">
+      {/* Collapsible Checkout Payment Configuration */}
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <button
+          onClick={() => setShowSettings((current) => !current)}
+          aria-expanded={showSettings}
+          className="flex w-full flex-wrap items-center justify-between gap-3 p-5 text-left transition-colors hover:bg-slate-50/70"
+        >
           <span>
-            <span className="eyebrow block text-gold-600">Gateway &amp; Checkout Configuration</span>
-            <span className="mt-1 block font-heading text-2xl font-semibold text-indigo-900">UPI, WhatsApp &amp; Cash on Delivery Settings</span>
-            <span className="mt-1 block text-xs text-indigo-500">Set your UPI ID, WhatsApp number, COD minimum order limit, and checkout instructions.</span>
+            <span className="block text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">Gateway Configuration</span>
+            <span className="mt-0.5 block font-heading text-lg font-bold text-slate-900">UPI, WhatsApp &amp; Cash on Delivery Settings</span>
+            <span className="mt-0.5 block text-xs text-slate-500">Turn payment methods on/off and set your UPI ID or WhatsApp number.</span>
           </span>
-          <span className="btn-outline text-xs">{showSettings ? 'Hide settings' : 'Show settings'}</span>
+          <span className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700">
+            {showSettings ? 'Hide Settings' : 'Edit Payment Settings'}
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showSettings ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </span>
         </button>
         {showSettings && (
-          <div className="space-y-6 border-t border-gold-400/20 p-5 sm:p-6">
+          <div className="space-y-5 border-t border-slate-100 bg-slate-50/50 p-5 sm:p-6">
             <PaymentSettingsEditor canEdit={canEdit} />
           </div>
         )}
       </section>
 
-      {/* Transaction Ledger */}
-      <section className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      {/* Minimalistic Transaction Ledger */}
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
-            <p className="eyebrow text-gold-600">Transaction ledger</p>
-            <h2 className="mt-1 font-heading text-2xl font-semibold text-indigo-900">Every payment, newest first</h2>
+            <h2 className="font-heading text-lg font-bold text-slate-900">Transaction Ledger</h2>
+            <p className="text-xs text-slate-500">All customer payments, newest first</p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="flex flex-wrap gap-1.5">
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
               {PAYMENT_FILTERS.map((key) => (
                 <button
                   key={key}
                   onClick={() => setFilter(key)}
-                  className={`min-h-[36px] rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                  className={`min-h-[34px] shrink-0 rounded-full border px-3 text-xs font-semibold transition-colors ${
                     filter === key
-                      ? 'border-indigo-800 bg-indigo-800 text-ivory-100'
-                      : 'border-indigo-700/20 bg-ivory-100 text-indigo-700 hover:border-gold-400'
+                      ? 'border-[#64152F] bg-[#64152F] text-white'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
                   }`}
                 >
                   {PAYMENT_FILTER_LABELS[key]} ({counts[key]})
@@ -2959,42 +3401,61 @@ function PaymentsAdmin({ canEdit }: { canEdit: boolean }) {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search order #, name, UTR…"
               aria-label="Search payments"
-              className="min-h-[38px] w-full border border-indigo-700/25 bg-ivory-100 px-3 text-xs text-indigo-900 placeholder:text-indigo-400 focus:border-gold-400 focus:outline-none sm:w-56"
+              className="min-h-[36px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#64152F] focus:bg-white focus:outline-none sm:w-52"
             />
           </div>
         </div>
-        {ledgerError && <p className="border border-rust-200 bg-rust-50 px-4 py-3 text-sm text-rust-600" role="alert">Could not load the payment ledger. Use Refresh and try again.</p>}
-        <div className="border border-gold-400/30 bg-ivory-100">
-          <div className="hidden grid-cols-[1.4fr_0.8fr_0.8fr_1.2fr_1fr_0.8fr] gap-3 border-b border-gold-400/20 bg-cream-200/60 px-4 py-2.5 text-[0.65rem] font-semibold uppercase tracking-widest2 text-indigo-600 lg:grid">
-            <span>Order</span><span>Amount</span><span>Method</span><span>UPI reference</span><span>Date</span><span>Status</span>
-          </div>
-          <div className="divide-y divide-gold-400/20">
-            {visible.map((row) => {
-              const view = paymentView(row.status);
-              const order = row.orders;
-              return (
-                <div key={row.id} className="grid gap-2 px-4 py-3.5 text-sm lg:grid-cols-[1.4fr_0.8fr_0.8fr_1.2fr_1fr_0.8fr] lg:items-center lg:gap-3">
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold text-indigo-900">{order?.order_number ?? 'Order removed'}</span>
-                    <span className="block truncate text-xs text-indigo-500">{order?.full_name ?? '—'}</span>
-                  </span>
-                  <span className="font-semibold tabular-nums text-indigo-900">{formatMoney(row.amount)}</span>
-                  <span className="text-xs font-medium uppercase tracking-wide text-indigo-600">{order?.payment_method?.replace(/_/g, ' ') ?? '—'}</span>
-                  <span className="truncate font-mono text-xs text-indigo-600">{order?.payment_reference ?? '—'}</span>
-                  <span className="text-xs text-indigo-500">{new Date(row.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, {new Date(row.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                  <span><span className={`inline-block rounded-sm border px-2.5 py-0.5 text-xs font-semibold ${view.tone}`}>{view.label}</span></span>
-                </div>
-              );
-            })}
-            {visible.length === 0 && (
-              <p className="px-4 py-8 text-center text-sm text-indigo-500">
-                {q ? 'No payments match your search.' : ledger.length === 0 ? 'No payments yet — rows appear here the moment a customer places an order.' : 'No payments match this filter.'}
-              </p>
-            )}
-          </div>
+        {ledgerError && <p className="m-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">Could not load the payment ledger. Use Refresh and try again.</p>}
+        <div className="hidden grid-cols-[1.4fr_0.8fr_0.8fr_1.2fr_1fr_0.8fr] gap-3 border-b border-slate-100 bg-slate-50 px-5 py-2.5 text-[0.65rem] font-bold uppercase tracking-wider text-slate-500 lg:grid">
+          <span>Order &amp; Customer</span><span>Amount</span><span>Method</span><span>UPI Reference</span><span>Date</span><span>Status</span>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {visible.map((row) => {
+            const view = paymentView(row.status);
+            const order = row.orders;
+            return (
+              <div key={row.id} className="grid gap-1.5 px-4 py-3.5 text-sm hover:bg-slate-50/70 sm:px-5 lg:grid-cols-[1.4fr_0.8fr_0.8fr_1.2fr_1fr_0.8fr] lg:items-center lg:gap-3">
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold text-slate-900">{order?.order_number ?? 'Order removed'}</span>
+                  <span className="block truncate text-xs text-slate-500">{order?.full_name ?? '—'}</span>
+                </span>
+                <span className="font-bold tabular-nums text-slate-900">{formatMoney(row.amount)}</span>
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">{order?.payment_method?.replace(/_/g, ' ') ?? '—'}</span>
+                <span className="truncate font-mono text-xs text-slate-600">{order?.payment_reference ?? '—'}</span>
+                <span className="text-xs text-slate-500">{new Date(row.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, {new Date(row.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+                <span><span className={`inline-block rounded-full border px-2.5 py-0.5 text-[0.68rem] font-semibold ${view.tone}`}>{view.label}</span></span>
+              </div>
+            );
+          })}
+          {visible.length === 0 && (
+            <p className="px-4 py-10 text-center text-sm text-slate-500">
+              {q ? 'No payments match your search.' : ledger.length === 0 ? 'No payments yet — transactions appear here as customers place orders.' : 'No payments match this filter.'}
+            </p>
+          )}
         </div>
       </section>
     </div>
+  );
+}
+
+function ToggleSwitch({ checked, disabled, onChange, label }: { checked: boolean; disabled: boolean; onChange: (next: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-colors disabled:opacity-50 ${
+        checked
+          ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+          : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
+      }`}
+    >
+      <span className={`h-2 w-2 rounded-full ${checked ? 'bg-emerald-600' : 'bg-slate-500'}`} aria-hidden="true" />
+      {checked ? 'Active' : 'Off'}
+    </button>
   );
 }
 
@@ -3041,9 +3502,9 @@ function PaymentSettingsEditor({ canEdit }: { canEdit: boolean }) {
     try {
       await updatePaymentSettings(cleaned);
       setSettings(cleaned); setDraft(cleaned);
-      setMessage('Payment settings saved — checkout shows the new methods right away.');
+      setMessage('Payment settings saved — checkout updates immediately.');
     } catch {
-      setSaveError('Could not save. Check the UPI ID (like name@bank), the WhatsApp number (10–15 digits) and the COD minimum, then try again.');
+      setSaveError('Could not save. Check UPI ID (name@bank), WhatsApp number (10–15 digits), and COD minimum.');
     } finally {
       setBusy(false);
     }
@@ -3052,78 +3513,90 @@ function PaymentSettingsEditor({ canEdit }: { canEdit: boolean }) {
   const codMinValue = draft.cod_min_total === null ? '' : String(draft.cod_min_total);
 
   return (
-    <>
-      <p className="max-w-3xl text-sm text-indigo-600">
-        Choose how customers can pay. A method only appears at checkout after you switch it on and
-        save. UPI shows your ID and asks for the 12-digit payment reference; WhatsApp opens a chat
-        with you; cash on delivery collects the money at the door.
-      </p>
-      <section className="border border-gold-400/30 bg-ivory-100 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-heading text-2xl text-indigo-900">UPI (recommended)</h2>
-          <span className={`border px-3 py-1 text-xs font-medium ${settings.upi_enabled ? 'border-green-700/30 text-green-700' : 'border-indigo-700/20 text-indigo-500'}`}>{settings.upi_enabled ? 'Live at checkout' : 'Off'}</span>
-        </div>
-        <p className="mt-2 text-xs text-indigo-500">Customers pay to your UPI ID from any payment app, then type the 12-digit reference here for you to verify.</p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <label className="text-xs font-medium text-indigo-600">
-            UPI ID
-            <input value={draft.upi_vpa} disabled={!canEdit} maxLength={64} placeholder="shreeji@okhdfcbank" onChange={(e) => patch({ upi_vpa: e.target.value })} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900 disabled:opacity-60" />
-          </label>
-          <label className="text-xs font-medium text-indigo-600">
-            Payee name (shown in the payment app)
-            <input value={draft.upi_payee_name} disabled={!canEdit} maxLength={60} placeholder="SHREEJI" onChange={(e) => patch({ upi_payee_name: e.target.value })} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900 disabled:opacity-60" />
-          </label>
-        </div>
-        <label className="mt-3 flex items-center gap-2 text-xs text-indigo-600">
-          <input type="checkbox" checked={draft.upi_enabled} disabled={!canEdit} onChange={(e) => patch({ upi_enabled: e.target.checked })} className="accent-indigo-700" />
-          Accept UPI payments at checkout
+    <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-3">
+        {/* UPI Card */}
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-heading text-base font-bold text-slate-900">UPI Payment</h3>
+            <ToggleSwitch
+              checked={draft.upi_enabled}
+              disabled={!canEdit}
+              onChange={(v) => patch({ upi_enabled: v })}
+              label="Toggle UPI payments"
+            />
+          </div>
+          <div className="mt-3 space-y-3">
+            <label className="block text-xs font-semibold text-slate-600">
+              UPI ID (VPA)
+              <input value={draft.upi_vpa} disabled={!canEdit} maxLength={64} placeholder="shreeji@okhdfcbank" onChange={(e) => patch({ upi_vpa: e.target.value })} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#64152F] focus:bg-white focus:outline-none disabled:opacity-60" />
+            </label>
+            <label className="block text-xs font-semibold text-slate-600">
+              Payee Name
+              <input value={draft.upi_payee_name} disabled={!canEdit} maxLength={60} placeholder="SHREEJI" onChange={(e) => patch({ upi_payee_name: e.target.value })} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#64152F] focus:bg-white focus:outline-none disabled:opacity-60" />
+            </label>
+          </div>
+        </section>
+
+        {/* WhatsApp Card */}
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-heading text-base font-bold text-slate-900">WhatsApp Order</h3>
+            <ToggleSwitch
+              checked={draft.whatsapp_enabled}
+              disabled={!canEdit}
+              onChange={(v) => patch({ whatsapp_enabled: v })}
+              label="Toggle WhatsApp ordering"
+            />
+          </div>
+          <div className="mt-3 space-y-3">
+            <label className="block text-xs font-semibold text-slate-600">
+              WhatsApp Number (digits only)
+              <input value={draft.whatsapp_number} disabled={!canEdit} inputMode="numeric" maxLength={15} placeholder="919876543210" onChange={(e) => patch({ whatsapp_number: e.target.value.replace(/[^0-9]/g, '') })} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#64152F] focus:bg-white focus:outline-none disabled:opacity-60" />
+            </label>
+            <p className="text-[0.7rem] text-slate-400">Include country code (e.g. 91 followed by 10 digits).</p>
+          </div>
+        </section>
+
+        {/* COD Card */}
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-heading text-base font-bold text-slate-900">Cash on Delivery</h3>
+            <ToggleSwitch
+              checked={draft.cod_enabled}
+              disabled={!canEdit}
+              onChange={(v) => patch({ cod_enabled: v })}
+              label="Toggle Cash on Delivery"
+            />
+          </div>
+          <div className="mt-3 space-y-3">
+            <label className="block text-xs font-semibold text-slate-600">
+              Minimum Order for COD (₹)
+              <input value={codMinValue} disabled={!canEdit} inputMode="numeric" placeholder="Optional (e.g. 499)" onChange={(e) => { const num = Number(e.target.value.replace(/[^0-9]/g, '')); patch({ cod_min_total: e.target.value === '' || Number.isNaN(num) ? null : num }); }} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#64152F] focus:bg-white focus:outline-none disabled:opacity-60" />
+            </label>
+            <label className="block text-xs font-semibold text-slate-600">
+              Checkout Note (optional)
+              <input value={draft.cod_note} disabled={!canEdit} maxLength={300} placeholder="Pay via cash or UPI at delivery" onChange={(e) => patch({ cod_note: e.target.value })} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#64152F] focus:bg-white focus:outline-none disabled:opacity-60" />
+            </label>
+          </div>
+        </section>
+      </div>
+
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end">
+        <label className="flex-1 text-xs font-semibold text-slate-600">
+          Checkout Payment Instructions (optional)
+          <input value={draft.payment_instructions} disabled={!canEdit} maxLength={500} placeholder="Pay securely via UPI, WhatsApp, or Cash on Delivery." onChange={(e) => patch({ payment_instructions: e.target.value })} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#64152F] focus:bg-white focus:outline-none disabled:opacity-60" />
         </label>
-      </section>
-      <section className="border border-gold-400/30 bg-ivory-100 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-heading text-2xl text-indigo-900">WhatsApp order enquiry</h2>
-          <span className={`border px-3 py-1 text-xs font-medium ${settings.whatsapp_enabled ? 'border-green-700/30 text-green-700' : 'border-indigo-700/20 text-indigo-500'}`}>{settings.whatsapp_enabled ? 'Live at checkout' : 'Off'}</span>
-        </div>
-        <p className="mt-2 text-xs text-indigo-500">Customers confirm their order in a WhatsApp chat with this number. Payment is settled with you directly.</p>
-        <label className="mt-4 block text-xs font-medium text-indigo-600">
-          WhatsApp number (10–15 digits, country code digits only)
-          <input value={draft.whatsapp_number} disabled={!canEdit} inputMode="numeric" maxLength={15} placeholder="9876543210" onChange={(e) => patch({ whatsapp_number: e.target.value.replace(/[^0-9]/g, '') })} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900 disabled:opacity-60 sm:w-64" />
-        </label>
-        <label className="mt-3 flex items-center gap-2 text-xs text-indigo-600">
-          <input type="checkbox" checked={draft.whatsapp_enabled} disabled={!canEdit} onChange={(e) => patch({ whatsapp_enabled: e.target.checked })} className="accent-indigo-700" />
-          Offer WhatsApp ordering at checkout
-        </label>
-      </section>
-      <section className="border border-gold-400/30 bg-ivory-100 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-heading text-2xl text-indigo-900">Cash on delivery</h2>
-          <span className={`border px-3 py-1 text-xs font-medium ${settings.cod_enabled ? 'border-green-700/30 text-green-700' : 'border-indigo-700/20 text-indigo-500'}`}>{settings.cod_enabled ? 'Live at checkout' : 'Off'}</span>
-        </div>
-        <p className="mt-2 text-xs text-indigo-500">Collect the money when the parcel is delivered. Optionally set a minimum order value.</p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <label className="text-xs font-medium text-indigo-600">
-            Minimum order for COD (₹, leave empty for none)
-            <input value={codMinValue} disabled={!canEdit} inputMode="numeric" placeholder="e.g. 499" onChange={(e) => { const num = Number(e.target.value.replace(/[^0-9]/g, '')); patch({ cod_min_total: e.target.value === '' || Number.isNaN(num) ? null : num }); }} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900 disabled:opacity-60" />
-          </label>
-          <label className="text-xs font-medium text-indigo-600">
-            Note shown at checkout (optional)
-            <input value={draft.cod_note} disabled={!canEdit} maxLength={300} placeholder="Keep exact change ready" onChange={(e) => patch({ cod_note: e.target.value })} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900 disabled:opacity-60" />
-          </label>
-        </div>
-        <label className="mt-3 flex items-center gap-2 text-xs text-indigo-600">
-          <input type="checkbox" checked={draft.cod_enabled} disabled={!canEdit} onChange={(e) => patch({ cod_enabled: e.target.checked })} className="accent-indigo-700" />
-          Accept cash on delivery
-        </label>
-      </section>
-      <section className="border border-gold-400/30 bg-ivory-100 p-6">
-        <h2 className="font-heading text-2xl text-indigo-900">Checkout instructions</h2>
-        <p className="mt-2 text-xs text-indigo-500">A short message shown above the payment options. Leave empty to hide it.</p>
-        <textarea value={draft.payment_instructions} disabled={!canEdit} rows={3} maxLength={500} placeholder="Pay using any UPI app and enter the 12-digit reference below." onChange={(e) => patch({ payment_instructions: e.target.value })} className="mt-3 w-full border border-indigo-700/20 bg-cream-200 px-3 py-2 text-sm text-indigo-900 disabled:opacity-60" />
-      </section>
-      {canEdit && <button onClick={save} disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Save payment settings'}</button>}
-      {message && <p className="text-xs text-green-700" role="status">{message}</p>}
-      {saveError && <p className="text-xs text-rust-600" role="alert">{saveError}</p>}
-    </>
+        {canEdit && (
+          <button onClick={save} disabled={busy} className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-lg bg-[#64152F] px-5 text-xs font-bold text-white shadow-sm hover:bg-[#4C0F23] disabled:opacity-60">
+            {busy ? 'Saving…' : 'Save Payment Settings'}
+          </button>
+        )}
+      </div>
+
+      {message && <p className="text-xs font-semibold text-emerald-700" role="status">{message}</p>}
+      {saveError && <p className="text-xs font-semibold text-rose-600" role="alert">{saveError}</p>}
+    </div>
   );
 }
 
