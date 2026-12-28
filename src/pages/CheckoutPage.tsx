@@ -175,7 +175,14 @@ export default function CheckoutPage() {
     setServerError(null);
     const errs = validate(form);
     setErrors(errs);
-    if (Object.keys(errs).length > 0) return;
+    const firstErrKey = Object.keys(errs)[0] as keyof FormState | undefined;
+    if (firstErrKey) {
+      const el = document.getElementById(`checkout-${firstErrKey}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+      setServerError('Please fill in the highlighted contact and delivery fields above.');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -433,9 +440,11 @@ export default function CheckoutPage() {
             </div>
             <button
               type="submit"
+              form="checkout-form"
               disabled={submitting || !fallbackMethod}
               className="btn-gold shrink-0 flex-1 disabled:opacity-50"
-            >              <Lock className="h-4 w-4" aria-hidden="true" />
+            >
+              <Lock className="h-4 w-4" aria-hidden="true" />
               {submitting ? 'Placing…' : 'Place Order'}
             </button>
           </div>
