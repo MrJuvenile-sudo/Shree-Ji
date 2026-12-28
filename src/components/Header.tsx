@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Search, Heart, ShoppingBag, User, Menu, X, ChevronDown, ArrowUpRight, TrendingUp, Package } from 'lucide-react';
+import { Search, Heart, ShoppingBag, User, Menu, X, ChevronDown, ChevronRight, ArrowUpRight, TrendingUp, Package, Truck, Sparkles, Home } from 'lucide-react';
 import Logo, { SocialIcons } from '@/components/Logo';
 import { IMAGES } from '@/data/images';
 import SearchOverlay from '@/components/SearchOverlay';
 import { useStore } from '@/lib/store-context';
+import { useAuth } from '@/lib/auth';
 import { fetchCategories, fetchProducts, fetchVrindavanMenu, productImageUrl, type Category, type Product, type VrindavanMenuItem } from '@/lib/products';
 import { useSiteSettings } from '@/lib/settings';
 
@@ -47,6 +48,11 @@ export default function Header() {
   const location = useLocation();
   const navigate = useNavigate();
   const { count, wishlist, setCartOpen } = useStore();
+  const { user } = useAuth();
+  const userFirstName =
+    (typeof user?.user_metadata?.full_name === 'string' && user.user_metadata.full_name.trim().split(/\s+/)[0]) ||
+    user?.email?.split('@')[0] ||
+    null;
   const navRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -128,13 +134,6 @@ export default function Header() {
     hoverTimer.current = window.setTimeout(() => setOpenMenu(null), 180);
   }, []);
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
-
-  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `relative flex min-h-[44px] items-center text-sm font-medium tracking-wide transition-colors duration-300 hover:text-gold-600 ${
-      isActive ? 'text-gold-600' : 'text-indigo-700'
-    } after:absolute after:bottom-[6px] after:left-3 after:right-3 after:h-px after:bg-gold-500 after:transition-all after:duration-300 ${
-      isActive ? 'after:opacity-100' : 'after:opacity-0'
-    }`;
 
   const dropdownWrap = 'absolute left-1/2 top-full z-70 w-[min(820px,calc(100vw-32px))] -translate-x-1/2 pt-3';
   const dropdownPanel = 'grid max-h-[75vh] overflow-y-auto border border-gold-400/30 bg-ivory-100 shadow-[0_20px_50px_rgba(23,38,75,0.16)] md:grid-cols-[1.1fr_0.9fr_1fr]';
@@ -227,7 +226,9 @@ export default function Header() {
             >
               <User className="h-5 w-5 text-indigo-700" aria-hidden="true" />
               <span className="leading-tight">
-                <span className="block text-[0.65rem] text-indigo-500">Hello, Devotee</span>
+                <span className="block text-[0.65rem] text-indigo-500">
+                  {userFirstName ? `Hello, ${userFirstName}` : 'Hello, Sign in'}
+                </span>
                 <span className="block text-xs font-semibold">Account</span>
               </span>
             </Link>
@@ -476,11 +477,11 @@ export default function Header() {
         </div>
       </header>
 
-      {/* Mobile menu */}
+      {/* Premium Amazon/Flipkart-style Mobile Sidebar Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-60 lg:hidden">
           <div
-            className="absolute inset-0 bg-peacock/75 animate-fade-in"
+            className="absolute inset-0 bg-indigo-950/65 backdrop-blur-xs animate-fade-in"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
@@ -488,113 +489,204 @@ export default function Header() {
             role="dialog"
             aria-modal="true"
             aria-label="Menu"
-            className="absolute inset-y-0 left-0 flex w-[86%] max-w-sm animate-slide-in-left flex-col bg-ivory-100 shadow-2xl"
+            className="absolute inset-y-0 left-0 flex w-[86%] max-w-sm animate-slide-in-left flex-col bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-gold-400/30 px-5 py-4">
-              <Logo />
-              <button
-                onClick={() => setMobileMenuOpen(false)}
-                aria-label="Close menu"
-                className="flex h-11 w-11 items-center justify-center text-indigo-700"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
+            {/* Branded User Greeting Header */}
+            <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-peacock px-5 py-4 text-ivory-100">
+              <div className="flex items-center justify-between gap-3">
+                <Link
+                  to="/account"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex min-w-0 items-center gap-3"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-gold-400/50 bg-gold-400/20 font-heading text-base font-bold text-gold-300">
+                    {userFirstName ? userFirstName.charAt(0).toUpperCase() : <User className="h-5 w-5" aria-hidden="true" />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold text-ivory-100">
+                      {userFirstName ? `Hello, ${userFirstName}` : 'Hello, Sign in'}
+                    </span>
+                    <span className="block text-[0.68rem] text-gold-300/90">
+                      {user ? 'Manage account & orders' : 'Tap to sign in or create account'}
+                    </span>
+                  </span>
+                </Link>
+                <button
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close menu"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ivory-100/10 text-ivory-100 transition-colors hover:bg-ivory-100/20"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
-            <nav className="flex-1 overflow-y-auto px-5 py-4" aria-label="Mobile">
-              <ul className="space-y-1">
-                <li>
-                  <Link
-                    to="/"
-                    className="flex min-h-[48px] items-center font-heading text-xl text-indigo-800"
-                  >
-                    Home
-                  </Link>
-                </li>
-                <li>
-                  <button
-                    onClick={() => setMobileShopOpen((v) => !v)}
-                    aria-expanded={mobileShopOpen}
-                    className="flex min-h-[48px] w-full items-center justify-between font-heading text-xl text-indigo-800"
-                  >
-                    Shop
-                    <ChevronDown
-                      className={`h-4 w-4 transition-transform ${mobileShopOpen ? 'rotate-180' : ''}`}
-                      aria-hidden="true"
-                    />
-                  </button>
-                  {mobileShopOpen && (
-                    <ul className="ml-4 space-y-0.5 border-l border-gold-400/40 pl-4">
-                      {SHOP_LINKS.map((l) => (
-                        <li key={l.to}>
-                          <Link to={l.to} className="flex min-h-[44px] items-center text-sm text-indigo-700">
-                            {l.label}
-                          </Link>
-                        </li>
-                      ))}
-                      {FIT_LINKS.map((l) => (
-                        <li key={l.to}>
-                          <Link to={l.to} className="flex min-h-[44px] items-center text-sm text-indigo-700">
-                            {l.label}
-                          </Link>
-                        </li>
-                      ))}
-                      <li className="pt-2">
-                        <span className="eyebrow text-indigo-400">Express it</span>
-                      </li>
-                      <li>
-                        <Link to="/customize" className="flex min-h-[44px] items-center text-sm font-medium text-indigo-800">
-                          Design Your Own
-                        </Link>
-                      </li>
-                    </ul>
-                  )}
-                </li>
-                <li>
-                  <Link
-                    to="/collections/vrindavan"
-                    className="flex min-h-[48px] items-center font-heading text-xl text-indigo-800"
-                  >
-                    Vrindavan
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    to="/about"
-                    className="flex min-h-[48px] items-center font-heading text-xl text-indigo-800"
-                  >
-                    About
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    to="/account/orders"
-                    className="flex min-h-[48px] items-center font-heading text-xl text-indigo-800"
-                  >
-                    My Orders
-                  </Link>
-                </li>
-                <li>
-                  <Link
-                    to="/account"
-                    className="flex min-h-[48px] items-center font-heading text-xl text-indigo-800"
-                  >
-                    My Account
-                  </Link>
-                </li>
-              </ul>
-              <div className="my-4 h-px bg-gold-400/30" aria-hidden="true" />
-              <ul className="space-y-0.5">
-                {INFO_LINKS.map((l) => (
-                  <li key={l.to}>
-                    <Link to={l.to} className="flex min-h-[44px] items-center text-sm text-indigo-600">
-                      {l.label}
+
+            <nav className="flex-1 overflow-y-auto px-4 py-4" aria-label="Mobile">
+              {/* Quick 2x2 Action Tiles */}
+              <div className="grid grid-cols-2 gap-2 pb-4">
+                <Link
+                  to="/account/orders"
+                  className="flex items-center gap-2.5 rounded-md border border-gold-400/30 bg-cream-200/50 px-3 py-2.5 text-xs font-semibold text-indigo-900 transition-colors hover:border-gold-400"
+                >
+                  <Package className="h-4 w-4 shrink-0 text-gold-600" aria-hidden="true" />
+                  <span>Your Orders</span>
+                </Link>
+                <Link
+                  to="/track-order"
+                  className="flex items-center gap-2.5 rounded-md border border-gold-400/30 bg-cream-200/50 px-3 py-2.5 text-xs font-semibold text-indigo-900 transition-colors hover:border-gold-400"
+                >
+                  <Truck className="h-4 w-4 shrink-0 text-gold-600" aria-hidden="true" />
+                  <span>Track Order</span>
+                </Link>
+                <Link
+                  to="/wishlist"
+                  className="flex items-center gap-2.5 rounded-md border border-gold-400/30 bg-cream-200/50 px-3 py-2.5 text-xs font-semibold text-indigo-900 transition-colors hover:border-gold-400"
+                >
+                  <Heart className="h-4 w-4 shrink-0 text-pink-600" aria-hidden="true" />
+                  <span>Wishlist ({wishlist.length})</span>
+                </Link>
+                <Link
+                  to="/cart"
+                  className="flex items-center gap-2.5 rounded-md border border-gold-400/30 bg-cream-200/50 px-3 py-2.5 text-xs font-semibold text-indigo-900 transition-colors hover:border-gold-400"
+                >
+                  <ShoppingBag className="h-4 w-4 shrink-0 text-gold-600" aria-hidden="true" />
+                  <span>Cart ({count})</span>
+                </Link>
+              </div>
+
+              <div className="h-px bg-gold-400/25" aria-hidden="true" />
+
+              {/* Trending & Collections */}
+              <div className="py-3">
+                <p className="px-2 pb-1.5 text-[0.65rem] font-bold uppercase tracking-widest2 text-gold-700">
+                  Explore SHREEJI
+                </p>
+                <ul className="space-y-0.5">
+                  <li>
+                    <Link
+                      to="/"
+                      className="flex min-h-[44px] items-center justify-between rounded-md px-2 text-sm font-medium text-indigo-900 hover:bg-cream-200/60"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Home className="h-4 w-4 text-indigo-600" aria-hidden="true" /> Home
+                      </span>
+                      <ChevronRight className="h-4 w-4 text-indigo-400" aria-hidden="true" />
                     </Link>
                   </li>
-                ))}
-              </ul>
+                  <li>
+                    <Link
+                      to="/collections/vrindavan"
+                      className="flex min-h-[44px] items-center justify-between rounded-md px-2 text-sm font-medium text-indigo-900 hover:bg-cream-200/60"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <TrendingUp className="h-4 w-4 text-gold-600" aria-hidden="true" /> Vrindavan Collection
+                      </span>
+                      <ChevronRight className="h-4 w-4 text-indigo-400" aria-hidden="true" />
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/customize"
+                      className="flex min-h-[44px] items-center justify-between rounded-md px-2 text-sm font-semibold text-pink-700 hover:bg-pink-50"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Sparkles className="h-4 w-4 text-pink-600" aria-hidden="true" /> Design Your Own
+                      </span>
+                      <ChevronRight className="h-4 w-4 text-pink-400" aria-hidden="true" />
+                    </Link>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="h-px bg-gold-400/25" aria-hidden="true" />
+
+              {/* Shop by Category */}
+              <div className="py-3">
+                <button
+                  type="button"
+                  onClick={() => setMobileShopOpen((v) => !v)}
+                  aria-expanded={mobileShopOpen}
+                  className="flex w-full items-center justify-between px-2 py-1.5 text-[0.65rem] font-bold uppercase tracking-widest2 text-gold-700"
+                >
+                  <span>Shop by Category</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${mobileShopOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+                <ul className="mt-1 space-y-0.5">
+                  {(menuCategories.length > 0
+                    ? [{ label: 'Shop All Pieces', to: '/shop' }, ...menuCategories.map((c) => ({ label: c.label, to: `/shop/category/${c.slug}` }))]
+                    : SHOP_LINKS
+                  ).map((l) => (
+                    <li key={l.to}>
+                      <Link
+                        to={l.to}
+                        className="flex min-h-[42px] items-center justify-between rounded-md px-2 text-sm font-medium text-indigo-800 hover:bg-cream-200/60"
+                      >
+                        <span>{l.label}</span>
+                        <ChevronRight className="h-4 w-4 text-indigo-400" aria-hidden="true" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+
+                {mobileShopOpen && (
+                  <div className="mt-3 px-2">
+                    <p className="mb-2 text-[0.65rem] font-semibold uppercase tracking-wider text-indigo-500">
+                      Shop by Fit
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {FIT_LINKS.map((l) => (
+                        <Link
+                          key={l.to}
+                          to={l.to}
+                          className="rounded-full border border-indigo-700/20 bg-cream-200/60 px-3.5 py-1.5 text-xs font-semibold text-indigo-800 hover:border-gold-400"
+                        >
+                          {l.label}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="h-px bg-gold-400/25" aria-hidden="true" />
+
+              {/* Help & Policies */}
+              <div className="py-3">
+                <p className="px-2 pb-1.5 text-[0.65rem] font-bold uppercase tracking-widest2 text-gold-700">
+                  Help &amp; Information
+                </p>
+                <ul className="space-y-0.5">
+                  <li>
+                    <Link
+                      to="/about"
+                      className="flex min-h-[40px] items-center justify-between rounded-md px-2 text-sm text-indigo-700 hover:bg-cream-200/60"
+                    >
+                      <span>About SHREEJI</span>
+                      <ChevronRight className="h-4 w-4 text-indigo-400" aria-hidden="true" />
+                    </Link>
+                  </li>
+                  {INFO_LINKS.filter((l) => l.to !== '/account/orders' && l.to !== '/track-order').map((l) => (
+                    <li key={l.to}>
+                      <Link
+                        to={l.to}
+                        className="flex min-h-[40px] items-center justify-between rounded-md px-2 text-sm text-indigo-700 hover:bg-cream-200/60"
+                      >
+                        <span>{l.label}</span>
+                        <ChevronRight className="h-4 w-4 text-indigo-400" aria-hidden="true" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </nav>
-            <div className="border-t border-gold-400/30 px-5 py-4">
+
+            {/* Drawer Footer */}
+            <div className="flex items-center justify-between border-t border-gold-400/30 bg-cream-200/40 px-4 py-3">
               <SocialIcons links={settings?.social} />
+              <span className="text-[0.65rem] font-medium text-indigo-500">Radhe Radhe</span>
             </div>
           </div>
         </div>

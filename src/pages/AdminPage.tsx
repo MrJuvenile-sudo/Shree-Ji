@@ -26,7 +26,6 @@ import {
 } from 'lucide-react';
 import Logo from '@/components/Logo';
 import CustomOrdersAdmin from '@/components/CustomOrdersAdmin';
-import { AuthForm } from '@/pages/SimplePages';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import {

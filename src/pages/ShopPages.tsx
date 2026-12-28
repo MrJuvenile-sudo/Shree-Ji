@@ -157,10 +157,10 @@ export function ProductListing({
                     key={f.id || 'all'}
                     onClick={() => setParam('fit', f.id)}
                     aria-pressed={active}
-                    className={`min-h-[44px] border px-4 text-sm transition-colors ${
+                    className={`min-h-[38px] rounded-full border px-4 text-xs font-semibold transition-colors sm:min-h-[42px] sm:text-sm ${
                       active
-                        ? 'border-indigo-700 bg-indigo-700 text-ivory-100'
-                        : 'border-indigo-700/30 bg-transparent text-indigo-700 hover:border-gold-400'
+                        ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-xs'
+                        : 'border-indigo-700/20 bg-ivory-100 text-indigo-700 hover:border-gold-400'
                     }`}
                   >
                     {f.label}
@@ -170,10 +170,10 @@ export function ProductListing({
               <button
                 onClick={() => setParam('instock', inStock ? '' : '1')}
                 aria-pressed={inStock}
-                className={`min-h-[44px] border px-4 text-sm transition-colors ${
+                className={`min-h-[38px] rounded-full border px-4 text-xs font-semibold transition-colors sm:min-h-[42px] sm:text-sm ${
                   inStock
-                    ? 'border-gold-500 bg-gold-400 text-indigo-900'
-                    : 'border-indigo-700/30 bg-transparent text-indigo-700 hover:border-gold-400'
+                    ? 'border-gold-500 bg-gold-400 text-indigo-900 shadow-xs'
+                    : 'border-indigo-700/20 bg-ivory-100 text-indigo-700 hover:border-gold-400'
                 }`}
               >
                 In stock only
@@ -214,7 +214,7 @@ export function ProductListing({
           />
         )}
         {!loading && !error && products && products.length > 0 && (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
             {products.map((p) => (
               <DbProductCard key={p.id} product={p} onQuickView={setQuickView} />
             ))}

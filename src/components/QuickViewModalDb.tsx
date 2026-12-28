@@ -177,8 +177,7 @@ export default function QuickViewModal({ product, onClose }: QuickViewModalProps
 
             {product.is_demo && (
               <p className="mt-5 border-t border-gold-400/30 pt-4 text-xs leading-relaxed text-indigo-400">
-                This is a DEMO product with a placeholder image. Real photos, fabrics and details
-                will be added before launch.
+                Sample preview item — view full product specifications before ordering.
               </p>
             )}
           </div>
