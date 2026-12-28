@@ -10,8 +10,10 @@ import {
   ClipboardList,
   Truck,
   ShieldCheck,
-} from 'lucide-react';import { supabase } from '@/lib/supabase';
+} from 'lucide-react';
+import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
+import { useSiteSettings } from '@/lib/settings';
 import { productImageUrl } from '@/lib/products';
 
 interface OrderItem {
@@ -676,9 +678,12 @@ export function InvoicePage() {
   const { orderId } = useParams<{ orderId: string }>();
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
+  const siteSettings = useSiteSettings();
   const [order, setOrder] = useState<FullOrder | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [logoReady, setLogoReady] = useState(false);
+  const [printedOnce, setPrintedOnce] = useState(false);
 
   useEffect(() => {
     if (authLoading) return;
@@ -811,10 +816,20 @@ export function InvoicePage() {
   }, [user, authLoading, orderId]);
 
   useEffect(() => {
-    if (!failed && !loading && order) {
-      window.setTimeout(() => window.print(), 350);
+    if (failed || loading || !order || printedOnce) return;
+    if (logoReady) {
+      const t = window.setTimeout(() => {
+        setPrintedOnce(true);
+        window.print();
+      }, 200);
+      return () => window.clearTimeout(t);
     }
-  }, [failed, loading, order]);
+    const fallbackTimer = window.setTimeout(() => {
+      setPrintedOnce(true);
+      window.print();
+    }, 2200);
+    return () => window.clearTimeout(fallbackTimer);
+  }, [failed, loading, order, logoReady, printedOnce]);
 
   if (loading || authLoading) {
     return (
@@ -847,10 +862,10 @@ export function InvoicePage() {
   }, 0);
 
   return (
-    <div className="bg-ivory-100 min-h-screen">
+    <div className="bg-slate-50/70 min-h-screen print:bg-white">
       {/* Screen-only actions */}
-      <div className="print:hidden bg-indigo-800">
-        <div className="container-site flex max-w-3xl flex-wrap items-center justify-between gap-3 py-4">
+      <div className="print:hidden border-b border-slate-200 bg-white">
+        <div className="container-site flex max-w-3xl flex-wrap items-center justify-between gap-3 py-3.5">
           <button
             type="button"
             onClick={() => {
@@ -858,11 +873,11 @@ export function InvoicePage() {
               if (typeof idx === 'number' && idx > 0) navigate(-1);
               else navigate(user && idParamIsUuid ? `/orders/${orderId}` : '/shop');
             }}
-            className="inline-flex min-h-[40px] items-center gap-2 text-sm text-ivory-200/90 hover:text-gold-300"
+            className="inline-flex min-h-[40px] items-center gap-2 text-sm font-semibold text-slate-700 hover:text-indigo-900"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back
           </button>
-          <button onClick={() => window.print()} className="btn-primary inline-flex min-h-[40px] items-center gap-2">
+          <button onClick={() => window.print()} className="btn-primary inline-flex min-h-[40px] items-center gap-2 rounded-lg">
             <Printer className="h-4 w-4" aria-hidden="true" /> Print / Save as PDF
           </button>
         </div>
@@ -870,19 +885,23 @@ export function InvoicePage() {
 
       {/* Paper */}
       <div className="container-site max-w-3xl py-8 print:max-w-none print:py-0">
-        <div className="border border-gold-400/30 bg-white p-8 text-indigo-900 shadow-sm print:border-0 print:p-0 print:shadow-none">
+        <div className="rounded-xl border border-gold-400/40 bg-white p-6 text-indigo-900 shadow-sm sm:p-8 print:rounded-none print:border-0 print:p-0 print:shadow-none">
           {/* Header */}
           <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-gold-400 pb-6">
             <div>
               <img
                 src="/Shreeji_Divine_Craft_Logo.png"
                 alt="SHREEJI — Divine Craft, Timeless Grace"
-                className="h-14 w-auto object-contain"
+                loading="eager"
+                decoding="sync"
+                onLoad={() => setLogoReady(true)}
+                onError={() => setLogoReady(true)}
+                className="h-16 w-auto object-contain print:h-16"
               />
               <p className="mt-3 text-xs text-indigo-600">
-                Vrindavan, Uttar Pradesh, India
+                {siteSettings?.contact?.business_name_address || 'Vrindavan, Uttar Pradesh, India'}
                 <br />
-                Support: shubhankparihar4@gmail.com
+                Support: {siteSettings?.contact?.email || 'shubhankparihar4@gmail.com'}
               </p>
             </div>
             <div className="text-right">
