@@ -20,7 +20,7 @@ import ProductCarousel from '@/components/ProductCarousel';
 import { useStore } from '@/lib/store-context';
 
 const DEMO_NOTE =
-  'This is a DEMO product. Photos, fabric details and description are placeholders until the real content is published.';
+  'Sample catalogue piece — check fabric, fit and size specifications before ordering.';
 
 function DetailSkeleton() {
   return (
@@ -79,24 +79,39 @@ export default function ProductDetailPage() {
             .select('id, product_id, storage_path, alt_text, sort_order')
             .eq('product_id', p.id)
             .order('sort_order')
-            .then(({ data }: { data: ProductImage[] | null }) => {
-              if (cancelled) return;
-              const currentPaths: string[] = [];
-              for (const path of [p.image_url, p.hover_image_url]) {
-                if (path && !currentPaths.includes(path)) currentPaths.push(path);
+            .then(
+              ({ data }: { data: ProductImage[] | null }) => {
+                if (cancelled) return;
+                const currentPaths: string[] = [];
+                for (const path of [p.image_url, p.hover_image_url]) {
+                  if (path && !currentPaths.includes(path)) currentPaths.push(path);
+                }
+                const currentImages: ProductImage[] = currentPaths.map((path, index) => ({
+                  id: `${p.id}-current-${index}`,
+                  product_id: p.id,
+                  storage_path: path,
+                  alt_text: `${p.name} photo ${index + 1}`,
+                  sort_order: index,
+                }));
+                const extraImages = (data ?? [])
+                  .filter((image) => !currentPaths.includes(image.storage_path))
+                  .map((image, index) => ({ ...image, sort_order: currentImages.length + index }));
+                setGallery([...currentImages, ...extraImages]);
+              },
+              () => {
+                if (cancelled) return;
+                const fallbackPaths = [p.image_url, p.hover_image_url].filter(Boolean);
+                setGallery(
+                  fallbackPaths.map((path, index) => ({
+                    id: `${p.id}-fallback-${index}`,
+                    product_id: p.id,
+                    storage_path: path,
+                    alt_text: `${p.name} photo ${index + 1}`,
+                    sort_order: index,
+                  }))
+                );
               }
-              const currentImages: ProductImage[] = currentPaths.map((path, index) => ({
-                id: `${p.id}-current-${index}`,
-                product_id: p.id,
-                storage_path: path,
-                alt_text: `${p.name} photo ${index + 1}`,
-                sort_order: index,
-              }));
-              const extraImages = (data ?? [])
-                .filter((image) => !currentPaths.includes(image.storage_path))
-                .map((image, index) => ({ ...image, sort_order: currentImages.length + index }));
-              setGallery([...currentImages, ...extraImages]);
-            });
+            );
           const firstAvailable = (p.product_variants ?? []).find((v) => v.stock > 0);
           if (firstAvailable) setSize(firstAvailable.size);
           const rel = await fetchRelatedProducts(p.category_id, p.id);
@@ -194,7 +209,7 @@ export default function ProductDetailPage() {
     if (selectedVariantId) addToCart(product, selectedVariantId, qty);
   };
   const handleBuyNow = () => {
-    if (selectedVariantId && addToCart(product, selectedVariantId, qty)) navigate('/checkout');
+    if (selectedVariantId && addToCart(product, selectedVariantId, qty, false)) navigate('/checkout');
   };
 
   const audienceLabel =
@@ -209,7 +224,7 @@ export default function ProductDetailPage() {
   ];
 
   return (
-    <div className="animate-fade-in pb-24 lg:pb-0">
+    <div className="animate-fade-in pb-36 lg:pb-0">
       {/* Breadcrumb */}
       <div className="container-site pt-6">
         <nav aria-label="Breadcrumb">
@@ -527,19 +542,19 @@ export default function ProductDetailPage() {
 
       {/* Sticky mobile buy bar */}
       {state !== 'out_of_stock' && (
-        <div className="fixed inset-x-0 bottom-[58px] z-40 border-t border-gold-400/40 bg-white/98 px-4 py-3 shadow-[0_-4px_16px_rgba(49,10,24,0.08)] backdrop-blur md:bottom-0 lg:hidden">
+        <div className="fixed inset-x-0 bottom-[58px] z-40 border-t border-gold-400/40 bg-white px-4 py-3 shadow-[0_-6px_20px_rgba(49,10,24,0.12)] md:bottom-0 lg:hidden">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
-              <p className="truncate font-heading text-base text-indigo-800">{product.name}</p>
-              <p className="text-sm font-medium text-indigo-700">
+              <p className="truncate font-heading text-sm font-semibold text-indigo-900 sm:text-base">{product.name}</p>
+              <p className="text-sm font-bold tabular-nums text-indigo-800">
                 ₹{effectivePrice(product).toLocaleString('en-IN')}
-                {size && <span className="ml-2 text-xs text-indigo-400">Size {size}</span>}
+                {size && <span className="ml-2 text-xs font-normal text-indigo-500">Size {size}</span>}
               </p>
             </div>
-            <button onClick={handleAdd} disabled={!canBuy} className="btn-primary shrink-0 px-5 disabled:opacity-50">
+            <button onClick={handleAdd} disabled={!canBuy} className="btn-primary shrink-0 rounded-md px-4 text-xs font-semibold disabled:opacity-50 sm:px-5 sm:text-sm">
               <ShoppingBag className="h-4 w-4" aria-hidden="true" /> Add
             </button>
-            <button onClick={handleBuyNow} disabled={!canBuy} className="btn-gold shrink-0 px-5 disabled:opacity-50">Buy</button>
+            <button onClick={handleBuyNow} disabled={!canBuy} className="btn-gold shrink-0 rounded-md px-4 text-xs font-semibold disabled:opacity-50 sm:px-5 sm:text-sm">Buy Now</button>
           </div>
         </div>
       )}

@@ -434,7 +434,7 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
 
   return (
     <div className="min-h-screen bg-cream-200 text-indigo-800">
-      <header className="sticky top-0 z-40 border-b border-gold-400/25 bg-gradient-to-r from-indigo-950 via-indigo-900 to-peacock text-ivory-100 shadow-sm">
+      <header className="sticky top-0 z-40 border-b border-gold-400/25 bg-gradient-to-r from-indigo-900 via-indigo-800 to-peacock text-ivory-100 shadow-sm">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-10">
           <div className="flex items-center gap-3 sm:gap-4">
             <Logo variant="light" className="max-w-[130px] sm:max-w-[150px]" />
@@ -477,7 +477,7 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
                   aria-current={active ? 'page' : undefined}
                   className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
                     active
-                      ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-xs'
+                      ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-sm'
                       : 'border-indigo-700/20 bg-cream-200/60 text-indigo-700 hover:border-gold-400'
                   }`}
                 >
@@ -631,7 +631,7 @@ function Overview({
             key={label}
             type="button"
             onClick={() => onNavigate(target)}
-            className="border border-gold-400/35 bg-ivory-100 p-5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-gold-400 hover:shadow-sm"
+            className="border border-gold-400/35 bg-ivory-100 p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-gold-400 hover:shadow-sm"
           >
             <Icon className="h-5 w-5 text-gold-600" aria-hidden="true" />
             <p className="mt-4 text-xs font-semibold uppercase tracking-widest2 text-indigo-500">{label}</p>
@@ -1446,7 +1446,7 @@ function Orders({ orders, onRefresh, canDelete }: { orders: OrderRow[]; onRefres
                 aria-pressed={active}
                 className={`min-h-[38px] rounded-full border px-3.5 text-xs font-semibold transition-colors ${
                   active
-                    ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-xs'
+                    ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-sm'
                     : 'border-indigo-700/20 bg-ivory-100 text-indigo-700 hover:border-gold-400'
                 }`}
               >
@@ -1526,7 +1526,7 @@ function OrderEditor({ order, onSaved, canDelete }: { order: OrderRow; onSaved: 
   if (deleted) return null;
 
   return (
-    <article className="border border-gold-400/35 bg-ivory-100 p-5 shadow-xs">
+    <article className="border border-gold-400/35 bg-ivory-100 p-5 shadow-sm">
       {/* Header Row */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gold-400/20 pb-4">
         <div className="min-w-0">
@@ -2914,7 +2914,7 @@ function PaymentsAdmin({ canEdit }: { canEdit: boolean }) {
       </div>
 
       {/* Payment Settings Section (easy access at top) */}
-      <section className="border border-gold-400/35 bg-ivory-100 shadow-xs">
+      <section className="border border-gold-400/35 bg-ivory-100 shadow-sm">
         <button onClick={() => setShowSettings((current) => !current)} aria-expanded={showSettings} className="flex w-full flex-wrap items-center justify-between gap-3 p-5 text-left">
           <span>
             <span className="eyebrow block text-gold-600">Gateway &amp; Checkout Configuration</span>

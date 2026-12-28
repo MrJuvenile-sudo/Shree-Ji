@@ -196,7 +196,7 @@ export default function HomePage() {
             )}
           </h1>
           <span className="divider-gold mt-6 animate-fade-up" style={{ animationDelay: '160ms' }} aria-hidden="true" />
-          <p className="mt-6 max-w-xl text-balance text-base leading-relaxed text-ivory-200/85 animate-fade-up sm:text-lg" style={{ animationDelay: '240ms' }}>{content.hero.subtitle ?? 'Bhakti in every thread. Grace in every design.'}</p>
+          <p className="mt-6 max-w-xl text-balance text-base leading-relaxed text-ivory-200/90 animate-fade-up sm:text-lg" style={{ animationDelay: '240ms' }}>{content.hero.subtitle ?? 'Bhakti in every thread. Grace in every design.'}</p>
           <div className="mt-9 flex flex-col gap-3 animate-fade-up sm:flex-row" style={{ animationDelay: '320ms' }}>
             <Link to="/shop" className="btn-gold min-w-[200px]">Shop Collection <ChevronRight className="h-4 w-4" aria-hidden="true" /></Link>
             <Link to="/collections/vrindavan" className="btn-ghost-light min-w-[200px]">Explore Vrindavan</Link>
@@ -286,7 +286,7 @@ export default function HomePage() {
             {banner && (
               <div className="absolute inset-0" aria-hidden="true">
                 <img src={banner} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover opacity-30" />
-                <div className="absolute inset-0 bg-gradient-to-b from-indigo-900/80 via-indigo-800/60 to-indigo-900/85" />
+                <div className="absolute inset-0 bg-gradient-to-b from-indigo-900/80 via-indigo-800/60 to-indigo-900/90" />
               </div>
             )}
             <div className="container-site relative py-16 sm:py-20">

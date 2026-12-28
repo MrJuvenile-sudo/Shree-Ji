@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { Minus, Plus, Trash2, ShoppingBag, ArrowRight } from 'lucide-react';
+import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, Lock } from 'lucide-react';
 import { useStore } from '@/lib/store-context';
 import { FREE_SHIPPING_THRESHOLD, FREE_SHIPPING_PROGRESS } from '@/lib/cart';
 import { productImageUrl } from '@/lib/products';
@@ -10,23 +10,18 @@ export default function CartPage() {
 
   if (cart.length === 0) {
     return (
-      <div className="animate-fade-in">
-        <div className="bg-indigo-800">
-          <div className="container-site flex flex-col items-center py-14 text-center sm:py-20">
-            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-400/15 text-gold-300">
-              <ShoppingBag className="h-6 w-6" aria-hidden="true" />
+      <div className="min-h-[70vh] bg-slate-50/70 py-14 animate-fade-in">
+        <div className="container-site max-w-lg">
+          <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm sm:p-10">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-800">
+              <ShoppingBag className="h-5 w-5" aria-hidden="true" />
             </span>
-            <h1 className="mt-5 font-heading text-4xl font-medium text-ivory-100 sm:text-5xl">
-              Your Cart
-            </h1>
-            <span className="divider-gold mt-5" aria-hidden="true" />
-            <p className="mt-5 max-w-xl text-sm text-ivory-200/80 sm:text-base">
-              Your cart is empty — every journey begins with a single piece.
+            <h1 className="mt-4 font-heading text-2xl font-bold text-slate-900">Your Shopping Bag is Empty</h1>
+            <p className="mt-2 text-sm text-slate-500">
+              Every journey begins with a single piece — explore our latest devotional collection.
             </p>
+            <Link to="/shop" className="btn-primary mt-6 rounded-lg">Browse the Collection</Link>
           </div>
-        </div>
-        <div className="container-site py-14 text-center">
-          <Link to="/shop" className="btn-primary">Browse the Collection</Link>
         </div>
       </div>
     );
@@ -36,35 +31,46 @@ export default function CartPage() {
   const progress = FREE_SHIPPING_PROGRESS(totals.subtotal);
 
   return (
-    <div className="animate-fade-in">
-      <div className="bg-indigo-800">
-        <div className="container-site py-12 sm:py-16">
-          <h1 className="font-heading text-4xl font-medium text-ivory-100 sm:text-5xl">
-            Your Cart {count > 0 && <span className="text-xl text-ivory-200/70">({count} items)</span>}
-          </h1>
+    <div className="min-h-screen bg-slate-50/70 pb-36 animate-fade-in lg:pb-14">
+      <div className="border-b border-slate-200 bg-white">
+        <div className="container-site flex flex-wrap items-center justify-between gap-2 py-4 sm:py-6">
+          <div>
+            <h1 className="font-heading text-2xl font-bold text-slate-900 sm:text-3xl">
+              Shopping Bag
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {count} item{count === 1 ? '' : 's'} ready for checkout
+            </p>
+          </div>
+          <button
+            onClick={clearCart}
+            className="text-xs font-medium text-slate-500 underline-offset-4 hover:text-rose-600 hover:underline"
+          >
+            Clear bag
+          </button>
         </div>
       </div>
 
-      <div className="container-site grid gap-10 py-10 lg:grid-cols-3 lg:gap-16 sm:py-14">
+      <div className="container-site grid gap-6 py-6 lg:grid-cols-3 lg:gap-10 sm:py-8">
         <div className="lg:col-span-2">
           {/* Free shipping progress */}
-          <div className="mb-6 border border-gold-400/30 bg-ivory-100 px-5 py-4">
+          <div className="mb-4 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
             {remaining > 0 ? (
-              <p className="text-sm text-indigo-600">
-                Add <span className="font-medium">₹{remaining.toLocaleString('en-IN')}</span> more for
-                free shipping
+              <p className="text-sm text-slate-700">
+                Add <span className="font-bold text-slate-900">₹{remaining.toLocaleString('en-IN')}</span> more to unlock{' '}
+                <span className="font-semibold text-emerald-700">FREE delivery</span>
               </p>
             ) : (
-              <p className="text-sm font-medium text-gold-600">You have unlocked free shipping</p>
+              <p className="text-sm font-semibold text-emerald-700">You have unlocked FREE Pan-India shipping!</p>
             )}
-            <div className="mt-2 h-1.5 w-full bg-ivory-300">
-              <div className="h-full bg-gold-400 transition-all duration-500" style={{ width: `${progress}%` }} />
+            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full rounded-full bg-gold-500 transition-all duration-500" style={{ width: `${progress}%` }} />
             </div>
           </div>
 
-          <ul className="divide-y divide-gold-400/20">
+          <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             {cart.map((item) => (
-              <li key={item.variantId} className="flex gap-5 py-6">
+              <li key={item.variantId} className="flex gap-4 p-4 sm:gap-5 sm:p-5">
                 <Link to={`/products/${item.slug}`} className="shrink-0">
                   <img
                     src={productImageUrl(item.imageUrl)}
@@ -73,7 +79,7 @@ export default function CartPage() {
                     height={128}
                     loading="lazy"
                     decoding="async"
-                    className="h-32 w-24 rounded-sm object-cover sm:h-40 sm:w-32"
+                    className="h-28 w-20 rounded-lg border border-slate-100 object-cover sm:h-36 sm:w-28"
                   />
                 </Link>
                 <div className="flex min-w-0 flex-1 flex-col">
@@ -81,47 +87,47 @@ export default function CartPage() {
                     <div className="min-w-0">
                       <Link
                         to={`/products/${item.slug}`}
-                        className="font-heading text-xl text-indigo-800 hover:text-gold-600"
+                        className="font-heading text-base font-bold text-slate-900 hover:text-indigo-800 sm:text-lg"
                       >
                         {item.name}
                       </Link>
-                      <p className="mt-1 text-sm text-indigo-500">
+                      <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
                         Size {item.size} · ₹{item.price.toLocaleString('en-IN')} each
                       </p>
                       {item.quantity >= item.maxStock && (
-                        <p className="mt-1 text-xs text-rust-400">
+                        <p className="mt-1 text-xs font-medium text-rose-600">
                           Maximum available quantity reached
                         </p>
                       )}
                     </div>
-                    <p className="shrink-0 font-medium text-indigo-800">
+                    <p className="shrink-0 font-heading text-base font-bold tabular-nums text-slate-900">
                       ₹{(item.price * item.quantity).toLocaleString('en-IN')}
                     </p>
                   </div>
-                  <div className="mt-auto flex items-center gap-4 pt-3">
-                    <div className="flex items-center border border-indigo-700/25">
+                  <div className="mt-auto flex items-center justify-between gap-3 pt-3">
+                    <div className="flex items-center overflow-hidden rounded-lg border border-slate-300 bg-slate-50">
                       <button
                         onClick={() => updateQuantity(item.variantId, item.quantity - 1)}
                         aria-label="Decrease quantity"
-                        className="flex h-10 w-10 items-center justify-center text-indigo-700 hover:text-gold-600"
+                        className="flex h-9 w-9 items-center justify-center text-slate-700 hover:bg-white hover:text-indigo-900"
                       >
-                        <Minus className="h-4 w-4" aria-hidden="true" />
+                        <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
-                      <span className="w-8 text-center text-sm text-indigo-800" aria-live="polite">
+                      <span className="w-8 text-center text-sm font-semibold text-slate-900" aria-live="polite">
                         {item.quantity}
                       </span>
                       <button
                         onClick={() => updateQuantity(item.variantId, item.quantity + 1)}
                         disabled={item.quantity >= item.maxStock}
                         aria-label="Increase quantity"
-                        className="flex h-10 w-10 items-center justify-center text-indigo-700 hover:text-gold-600 disabled:opacity-30"
+                        className="flex h-9 w-9 items-center justify-center text-slate-700 hover:bg-white hover:text-indigo-900 disabled:opacity-30"
                       >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </div>
                     <button
                       onClick={() => removeFromCart(item.variantId)}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 text-sm text-indigo-500 hover:text-rust-400"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-slate-500 transition-colors hover:bg-rose-50 hover:text-rose-600"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" /> Remove
                     </button>
@@ -131,66 +137,68 @@ export default function CartPage() {
             ))}
           </ul>
 
-          <div className="mt-4 flex justify-between">
+          <div className="mt-4">
             <Link
               to="/shop"
-              className="inline-flex min-h-[44px] items-center text-sm text-indigo-600 underline-offset-4 hover:underline"
+              className="inline-flex min-h-[40px] items-center text-sm font-medium text-indigo-800 underline-offset-4 hover:underline"
             >
-              Continue shopping
+              ← Continue shopping
             </Link>
-            <button
-              onClick={clearCart}
-              className="inline-flex min-h-[44px] items-center text-sm text-indigo-400 hover:text-rust-400"
-            >
-              Clear cart
-            </button>
           </div>
         </div>
 
         {/* Summary */}
         <aside className="lg:col-span-1">
-          <div className="border border-gold-400/30 bg-ivory-100 p-6 lg:sticky lg:top-32">
-            <h2 className="font-heading text-2xl text-indigo-800">Order Summary</h2>
-            <span className="mt-3 block h-px w-12 bg-gold-400" aria-hidden="true" />
-            <div className="mt-4 border border-gold-400/30 bg-cream-200/60 p-3 text-xs">
-              {totals.subtotal >= FREE_SHIPPING_THRESHOLD ? (
-                <p className="font-semibold text-green-800">You&apos;ve unlocked FREE Pan-India delivery!</p>
-              ) : (
-                <>
-                  <p className="text-indigo-700">
-                    Add <span className="font-semibold text-indigo-900">₹{(FREE_SHIPPING_THRESHOLD - totals.subtotal).toLocaleString('en-IN')}</span> more for <span className="font-semibold text-green-800">FREE delivery</span>
-                  </p>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-ivory-300">
-                    <div
-                      className="h-full bg-gold-500 transition-all duration-300"
-                      style={{ width: `${Math.min(100, Math.round((totals.subtotal / FREE_SHIPPING_THRESHOLD) * 100))}%` }}
-                    />
-                  </div>
-                </>
-              )}
-            </div>
-            <dl className="mt-5 space-y-2.5 text-sm">
-              <div className="flex justify-between text-indigo-600">
+          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:sticky lg:top-24">
+            <h2 className="border-b border-slate-100 pb-3 font-heading text-lg font-bold text-slate-900">
+              Order Summary
+            </h2>
+            <dl className="mt-4 space-y-2.5 text-sm">
+              <div className="flex justify-between text-slate-600">
                 <dt>Subtotal</dt>
-                <dd>₹{totals.subtotal.toLocaleString('en-IN')}</dd>
+                <dd className="tabular-nums">₹{totals.subtotal.toLocaleString('en-IN')}</dd>
               </div>
-              <div className="flex justify-between text-indigo-600">
+              <div className="flex justify-between text-slate-600">
                 <dt>Shipping</dt>
-                <dd>{totals.shipping === 0 ? 'Free' : `₹${totals.shipping}`}</dd>
+                <dd className={totals.shipping === 0 ? 'font-semibold text-emerald-700' : 'tabular-nums'}>
+                  {totals.shipping === 0 ? 'FREE' : `₹${totals.shipping}`}
+                </dd>
               </div>
-              <div className="flex justify-between border-t border-gold-400/20 pt-3 text-base font-medium text-indigo-800">
-                <dt>Total</dt>
-                <dd>₹{totals.total.toLocaleString('en-IN')}</dd>
+              <div className="flex justify-between border-t border-slate-200 pt-3 text-base font-bold text-slate-900">
+                <dt>Total Payable</dt>
+                <dd className="tabular-nums">₹{totals.total.toLocaleString('en-IN')}</dd>
               </div>
             </dl>
-            <p className="mt-2 text-xs text-indigo-400">
-              All charges shown before payment. Taxes included; coupon codes applied at checkout.
+            <p className="mt-2.5 text-xs text-slate-500">
+              All taxes included. Coupon codes can be applied on the next step.
             </p>
-            <button onClick={() => navigate('/checkout')} className="btn-gold mt-5 w-full">
+            <button onClick={() => navigate('/checkout')} className="btn-gold mt-5 w-full rounded-lg font-bold">
+              <Lock className="h-4 w-4" aria-hidden="true" />
               Proceed to Checkout <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         </aside>
+      </div>
+
+      {/* Sticky mobile checkout bar — solid white background above bottom nav */}
+      <div className="fixed inset-x-0 bottom-[58px] z-40 border-t border-slate-200 bg-white px-4 py-3 shadow-[0_-6px_20px_rgba(15,23,42,0.10)] md:bottom-0 lg:hidden">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0">
+            <p className="text-[0.65rem] font-semibold uppercase tracking-wider text-slate-500">
+              Bag Total ({count})
+            </p>
+            <p className="font-heading text-lg font-bold leading-tight tabular-nums text-slate-900">
+              ₹{totals.total.toLocaleString('en-IN')}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/checkout')}
+            className="btn-gold shrink-0 flex-1 rounded-lg font-bold"
+          >
+            Proceed to Checkout <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </div>
   );

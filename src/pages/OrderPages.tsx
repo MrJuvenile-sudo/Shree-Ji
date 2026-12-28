@@ -218,18 +218,23 @@ function OrderShell({
   icon: React.ReactNode;
   tint: 'gold' | 'rust' | 'indigo';
 }) {
-  const tintClass = tint === 'gold' ? 'bg-gold-400/15 text-gold-300' : tint === 'rust' ? 'bg-rust-400/15 text-rust-300' : 'bg-gold-400/15 text-gold-300';
+  const tintClass =
+    tint === 'gold'
+      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+      : tint === 'rust'
+        ? 'bg-rose-50 text-rose-600 ring-1 ring-rose-200'
+        : 'bg-indigo-50 text-indigo-800 ring-1 ring-indigo-200';
   return (
-    <div className="animate-fade-in">
-      <div className="bg-indigo-800">
-        <div className="container-site flex flex-col items-center py-12 text-center sm:py-16">
-          <span className={`flex h-14 w-14 items-center justify-center rounded-full ${tintClass}`}>
+    <div className="min-h-screen bg-slate-50/70 pb-24 pt-6 animate-fade-in sm:py-10">
+      <div className="container-site max-w-3xl">
+        <div className="mb-6 flex flex-col items-center rounded-xl border border-slate-200 bg-white px-5 py-7 text-center shadow-sm sm:py-8">
+          <span className={`flex h-12 w-12 items-center justify-center rounded-full ${tintClass}`}>
             {icon}
           </span>
-          <h1 className="mt-5 font-heading text-4xl font-medium text-ivory-100 sm:text-5xl">{title}</h1>
+          <h1 className="mt-4 font-heading text-2xl font-bold text-slate-900 sm:text-3xl">{title}</h1>
         </div>
+        <div>{children}</div>
       </div>
-      <div className="container-site max-w-3xl py-10 sm:py-14">{children}</div>
     </div>
   );
 }
@@ -420,8 +425,8 @@ export function TrackOrderPage() {
       )}
 
       {!token && !loading && (
-        <p className="mt-8 text-center text-xs text-indigo-400">
-          Signed-in customers will also find all their orders under My Account (Phase 3 continues).
+        <p className="mt-8 text-center text-xs text-slate-500">
+          Signed-in customers can view all past and active orders directly under My Account → Orders.
         </p>
       )}
     </OrderShell>

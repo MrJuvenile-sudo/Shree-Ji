@@ -25,7 +25,7 @@ export function AboutPage() {
         <div className="relative aspect-[4/5] overflow-hidden bg-indigo-900">
           <img
             src={IMAGES.weaving}
-            alt="Artisan weaving on a handloom — placeholder image"
+            alt="Artisan weaving on a traditional handloom"
             loading="lazy"
             className="absolute inset-0 h-full w-full object-cover"
           />

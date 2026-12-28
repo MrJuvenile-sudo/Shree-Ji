@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Search, Heart, ShoppingBag, User, Menu, X, ChevronDown, ChevronRight, ArrowUpRight, TrendingUp, Package, Truck, Sparkles, Home } from 'lucide-react';
+import { Search, Heart, ShoppingBag, User, Menu, X, ChevronDown, ChevronRight, ArrowUpRight, ArrowLeft, TrendingUp, Package, Truck, Sparkles, Home } from 'lucide-react';
 import Logo, { SocialIcons } from '@/components/Logo';
 import { IMAGES } from '@/data/images';
 import SearchOverlay from '@/components/SearchOverlay';
@@ -34,6 +34,47 @@ const INFO_LINKS = [
 ];
 
 type OpenMenu = 'shop' | 'vrindavan' | null;
+
+function getSubpageTitle(pathname: string): string {
+  if (pathname === '/shop') return 'Shop Collection';
+  if (pathname.startsWith('/shop/category/')) {
+    const slug = pathname.split('/').pop() ?? '';
+    if (slug === 'tshirts') return 'T-Shirts';
+    if (slug === 'oversized') return 'Oversized Tees';
+    if (slug === 'hoodies') return 'Hoodies';
+    if (slug === 'bags') return 'Bags';
+    return 'Shop';
+  }
+  if (pathname.startsWith('/shop/audience/')) {
+    const aud = pathname.split('/').pop() ?? '';
+    return aud ? `${aud.charAt(0).toUpperCase()}${aud.slice(1)}` : 'Shop';
+  }
+  if (pathname === '/collections/vrindavan') return 'Vrindavan Collection';
+  if (pathname.startsWith('/collections/')) return 'Collection';
+  if (pathname === '/search') return 'Search';
+  if (pathname.startsWith('/products/')) return 'Product Details';
+  if (pathname === '/customize') return 'Design Your Own';
+  if (pathname === '/custom-order') return 'Custom Order';
+  if (pathname === '/cart') return 'Shopping Bag';
+  if (pathname === '/wishlist') return 'Wishlist';
+  if (pathname === '/account/orders') return 'My Orders';
+  if (pathname.startsWith('/orders/')) return 'Order Details';
+  if (pathname === '/account') return 'Account';
+  if (pathname === '/track-order') return 'Track Order';
+  if (pathname === '/about') return 'About';
+  if (pathname === '/contact') return 'Contact Us';
+  if (pathname === '/size-guide') return 'Size Guide';
+  if (pathname === '/fabric-care') return 'Fabric & Care';
+  if (pathname === '/tech-specs') return 'Specifications';
+  if (pathname === '/shipping') return 'Shipping Info';
+  if (pathname === '/returns') return 'Return Policy';
+  if (pathname === '/refund-policy') return 'Refund Policy';
+  if (pathname === '/package-policy') return 'Package Policy';
+  if (pathname === '/terms') return 'Terms & Conditions';
+  if (pathname === '/privacy') return 'Privacy Policy';
+  if (pathname === '/grievance') return 'Grievance Redressal';
+  return 'SHREEJI';
+}
 
 export default function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -138,10 +179,19 @@ export default function Header() {
   const dropdownWrap = 'absolute left-1/2 top-full z-70 w-[min(820px,calc(100vw-32px))] -translate-x-1/2 pt-3';
   const dropdownPanel = 'grid max-h-[75vh] overflow-y-auto border border-gold-400/30 bg-ivory-100 shadow-[0_20px_50px_rgba(23,38,75,0.16)] md:grid-cols-[1.1fr_0.9fr_1fr]';
 
+  const isHome = location.pathname === '/';
+  const showMobileBrowseStrip = isHome || location.pathname.startsWith('/shop') || location.pathname.startsWith('/collections') || location.pathname === '/search';
+  const subpageTitle = getSubpageTitle(location.pathname);
+  const goBack = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx;
+    if (typeof idx === 'number' && idx > 0) navigate(-1);
+    else navigate('/');
+  };
+
   return (
     <>
-      {/* Announcement bar */}
-      {settings?.visibility?.announcements !== false && (settings?.announcements?.length ?? 0) > 0 && (
+      {/* Announcement bar — Home only for cleaner inner pages */}
+      {isHome && settings?.visibility?.announcements !== false && (settings?.announcements?.length ?? 0) > 0 && (
       <div className="bg-peacock text-ivory-100" role="region" aria-label="Announcements">
         <div className="overflow-hidden">
           <div className="flex w-max animate-marquee items-center gap-10 py-2 pr-10 sm:w-full sm:justify-center sm:animate-none sm:gap-6">
@@ -165,28 +215,50 @@ export default function Header() {
       </div>
       )}
       <header
-        className={`relative z-50 border-b transition-all duration-300 lg:sticky lg:top-0 ${
+        className={`sticky top-0 z-50 border-b transition-all duration-300 ${
           scrolled
-            ? 'border-gold-400/35 bg-ivory-100/98 shadow-[0_4px_20px_rgba(49,10,24,0.10)] backdrop-blur'
+            ? 'border-gold-400/35 bg-ivory-100 shadow-[0_4px_20px_rgba(49,10,24,0.10)]'
             : 'border-gold-400/20 bg-ivory-100'
         }`}
       >
         {/* Main header row — Amazon / Flipkart style */}
-        <div ref={navRef} className="container-site relative flex items-center justify-between gap-3 py-2 lg:gap-6 lg:py-2.5">
-          {/* Mobile menu button + Logo */}
-          <div className="flex items-center gap-1 lg:hidden">
-            <button
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open menu"
-              aria-expanded={mobileMenuOpen}
-              className="flex h-11 w-11 shrink-0 items-center justify-center text-indigo-800 hover:text-pink-600"
-            >
-              <Menu className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </div>
+        <div ref={navRef} className="container-site relative flex items-center justify-between gap-2 py-2 lg:gap-6 lg:py-2.5">
+          {/* Mobile Left: Menu + Brand Logo on Home; Back + Clean Page Title on all subpages */}
+          {isHome ? (
+            <>
+              <div className="flex items-center gap-1 lg:hidden">
+                <button
+                  onClick={() => setMobileMenuOpen(true)}
+                  aria-label="Open menu"
+                  aria-expanded={mobileMenuOpen}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center text-indigo-800 hover:text-pink-600"
+                >
+                  <Menu className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="flex shrink-0 items-center lg:hidden">
+                <Logo className="max-w-[125px] sm:max-w-[150px]" />
+              </div>
+            </>
+          ) : (
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 lg:hidden">
+              <button
+                type="button"
+                onClick={goBack}
+                aria-label="Go back"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-indigo-900 transition-colors hover:bg-cream-200"
+              >
+                <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+              </button>
+              <span className="truncate font-heading text-base font-semibold text-indigo-900">
+                {subpageTitle}
+              </span>
+            </div>
+          )}
 
-          <div className="flex shrink-0 items-center">
-            <Logo className="max-w-[125px] sm:max-w-[150px] lg:max-w-[140px]" />
+          {/* Desktop Left: Always render the canonical SHREEJI brand logo */}
+          <div className="hidden shrink-0 items-center lg:flex">
+            <Logo className="max-w-[135px]" />
           </div>
 
           {/* Desktop center inline Search Bar */}
@@ -197,7 +269,7 @@ export default function Header() {
               if (q) navigate(`/search?q=${encodeURIComponent(q)}`);
               else setSearchOpen(true);
             }}
-            className="hidden max-w-2xl flex-1 items-center overflow-hidden rounded-md border border-indigo-700/25 bg-white shadow-xs focus-within:border-gold-500 focus-within:ring-1 focus-within:ring-gold-400 lg:flex"
+            className="hidden max-w-2xl flex-1 items-center overflow-hidden rounded-md border border-indigo-700/25 bg-white shadow-sm focus-within:border-gold-500 focus-within:ring-1 focus-within:ring-gold-400 lg:flex"
             role="search"
           >
             <input
@@ -245,19 +317,45 @@ export default function Header() {
               </span>
             </Link>
 
+            {!isHome && (
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label="Search products"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-indigo-800 transition-colors hover:bg-cream-200/70 lg:hidden"
+              >
+                <Search className="h-5 w-5" aria-hidden="true" />
+              </button>
+            )}
+
             <Link
               to="/wishlist"
               aria-label={`Wishlist, ${wishlist.length} item${wishlist.length === 1 ? '' : 's'}`}
-              className="relative flex h-11 w-11 items-center justify-center rounded-sm text-indigo-800 transition-colors hover:bg-cream-200/70 lg:h-10 lg:w-auto lg:gap-1.5 lg:px-2.5"
+              className="relative flex h-10 w-10 items-center justify-center rounded-full text-indigo-800 transition-colors hover:bg-cream-200/70 lg:h-10 lg:w-auto lg:gap-1.5 lg:rounded-sm lg:px-2.5"
             >
               <Heart className="h-5 w-5" aria-hidden="true" />
               <span className="hidden text-xs font-semibold lg:inline">Wishlist</span>
               {wishlist.length > 0 && (
-                <span className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-pink-600 px-1 text-[0.6rem] font-semibold tabular-nums text-white lg:static">
+                <span className="absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-pink-600 px-1 text-[0.6rem] font-semibold tabular-nums text-white lg:static">
                   {wishlist.length > 9 ? '9+' : wishlist.length}
                 </span>
               )}
             </Link>
+
+            {!isHome && (
+              <Link
+                to="/cart"
+                aria-label={`Cart, ${count} item${count === 1 ? '' : 's'}`}
+                className="relative flex h-10 w-10 items-center justify-center rounded-full text-indigo-800 transition-colors hover:bg-cream-200/70 lg:hidden"
+              >
+                <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+                {count > 0 && (
+                  <span className="absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-gold-400 px-1 text-[0.6rem] font-bold tabular-nums text-indigo-900">
+                    {count > 9 ? '9+' : count}
+                  </span>
+                )}
+              </Link>
+            )}
 
             <button
               onClick={() => setCartOpen(true)}
@@ -440,48 +538,50 @@ export default function Header() {
           </div>
         </div>
 
-        {/* Mobile full-width search bar + Amazon/Flipkart quick category strip */}
-        <div className="container-site space-y-2 pb-2.5 lg:hidden">
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            className="flex min-h-[40px] w-full items-center gap-2.5 rounded-lg border border-indigo-700/20 bg-white px-3.5 text-left text-xs text-indigo-500 shadow-xs transition-colors hover:border-gold-400"
-          >
-            <Search className="h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />
-            <span className="truncate">Search T-Shirts, Hoodies, Vrindavan collection…</span>
-          </button>
-          {(location.pathname === '/' || location.pathname.startsWith('/shop') || location.pathname.startsWith('/collections')) && (
-            <nav className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pt-0.5" aria-label="Quick categories">
-              {[
-                { label: 'All', to: '/shop' },
-                ...SHOP_LINKS.slice(1),
-                { label: 'Vrindavan', to: '/collections/vrindavan' },
-              ].map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/shop'}
-                  className={({ isActive }) =>
-                    `shrink-0 rounded-full border px-3 py-1 text-[0.7rem] font-semibold transition-colors ${
-                      isActive
-                        ? 'border-indigo-800 bg-indigo-800 text-ivory-100'
-                        : 'border-indigo-700/15 bg-cream-200/70 text-indigo-800'
-                    }`
-                  }
-                >
-                  {item.label}
-                </NavLink>
-              ))}
-            </nav>
-          )}
-        </div>
+        {/* Mobile full-width search bar + Amazon/Flipkart quick category strip (Home & Shop browsing only) */}
+        {showMobileBrowseStrip && (
+          <div className="container-site space-y-2 pb-2.5 lg:hidden">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              className="flex min-h-[40px] w-full items-center gap-2.5 rounded-lg border border-indigo-700/20 bg-white px-3.5 text-left text-xs text-indigo-500 shadow-sm transition-colors hover:border-gold-400"
+            >
+              <Search className="h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />
+              <span className="truncate">Search T-Shirts, Hoodies, Vrindavan collection…</span>
+            </button>
+            {(isHome || location.pathname.startsWith('/shop') || location.pathname.startsWith('/collections')) && (
+              <nav className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pt-0.5" aria-label="Quick categories">
+                {[
+                  { label: 'All', to: '/shop' },
+                  ...SHOP_LINKS.slice(1),
+                  { label: 'Vrindavan', to: '/collections/vrindavan' },
+                ].map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.to === '/shop'}
+                    className={({ isActive }) =>
+                      `shrink-0 rounded-full border px-3 py-1 text-[0.7rem] font-semibold transition-colors ${
+                        isActive
+                          ? 'border-indigo-800 bg-indigo-800 text-ivory-100'
+                          : 'border-indigo-700/15 bg-cream-200/70 text-indigo-800'
+                      }`
+                    }
+                  >
+                    {item.label}
+                  </NavLink>
+                ))}
+              </nav>
+            )}
+          </div>
+        )}
       </header>
 
       {/* Premium Amazon/Flipkart-style Mobile Sidebar Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-60 lg:hidden">
           <div
-            className="absolute inset-0 bg-indigo-950/65 backdrop-blur-xs animate-fade-in"
+            className="absolute inset-0 bg-indigo-900/70 backdrop-blur-sm animate-fade-in"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />

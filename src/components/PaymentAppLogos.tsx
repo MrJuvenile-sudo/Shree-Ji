@@ -1,32 +1,32 @@
-export function GPayLogo({ className = 'h-10 w-12' }: { className?: string }) {
+export function GPayLogo({ className = 'h-10 w-14' }: { className?: string }) {
   return (
     <div
-      className={`flex items-center justify-center rounded-md border border-slate-200 bg-white px-1.5 shadow-xs ${className}`}
+      className={`flex items-center justify-center rounded-lg border border-slate-200 bg-white px-2 shadow-sm ${className}`}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 64 28" className="h-5 w-auto" fill="none">
+      <svg viewBox="0 0 74 28" className="h-5 w-auto" fill="none">
         <path
-          d="M15.8 14.2c0-.6-.1-1.2-.2-1.7H9.2v3.3h3.7c-.2.9-.7 1.7-1.5 2.2v1.8h2.4c1.4-1.3 2-3.2 2-5.6z"
+          d="M16.2 14.3c0-.6-.1-1.2-.2-1.8H9.5v3.4h3.8c-.2.9-.7 1.7-1.5 2.3v1.9h2.4c1.4-1.3 2-3.3 2-5.8z"
           fill="#4285F4"
         />
         <path
-          d="M9.2 21c2 0 3.7-.7 4.9-1.8l-2.4-1.8c-.7.5-1.5.7-2.5.7-1.9 0-3.5-1.3-4.1-3H2.6v1.9C3.9 19.4 6.4 21 9.2 21z"
+          d="M9.5 21.2c2 0 3.8-.7 5-1.9l-2.4-1.9c-.7.5-1.6.8-2.6.8-2 0-3.6-1.3-4.2-3.1H2.8v1.9C4.1 19.6 6.6 21.2 9.5 21.2z"
           fill="#34A853"
         />
         <path
-          d="M5.1 15.1c-.1-.4-.2-.9-.2-1.4s.1-1 .2-1.4v-1.9H2.6C2.1 11.4 1.8 12.5 1.8 13.7s.3 2.3.8 3.3l2.5-1.9z"
+          d="M5.3 15.1c-.2-.5-.2-1-.2-1.5s.1-1 .2-1.5v-1.9H2.8C2.3 11.3 2 12.4 2 13.6s.3 2.3.8 3.4l2.5-1.9z"
           fill="#FBBC05"
         />
         <path
-          d="M9.2 9.4c1.1 0 2.1.4 2.9 1.1l2.1-2.1C12.9 7.2 11.2 6.5 9.2 6.5 6.4 6.5 3.9 8.1 2.6 10.5l2.5 1.9c.6-1.7 2.2-3 4.1-3z"
+          d="M9.5 9.1c1.1 0 2.1.4 2.9 1.1l2.2-2.2C13.3 6.8 11.5 6.1 9.5 6.1 6.6 6.1 4.1 7.7 2.8 10.2l2.5 1.9c.6-1.8 2.2-3 4.2-3z"
           fill="#EA4335"
         />
         <text
-          x="21"
+          x="21.5"
           y="18.5"
-          fill="#3C4043"
+          fill="#5F6368"
           fontFamily="Inter, system-ui, sans-serif"
-          fontSize="13"
+          fontSize="13.5"
           fontWeight="600"
           letterSpacing="-0.3"
         >
@@ -37,36 +37,52 @@ export function GPayLogo({ className = 'h-10 w-12' }: { className?: string }) {
   );
 }
 
-export function PhonePeLogo({ className = 'h-10 w-12' }: { className?: string }) {
+export function PhonePeLogo({ className = 'h-10 w-14' }: { className?: string }) {
   return (
     <div
-      className={`flex items-center justify-center rounded-md border border-purple-200 bg-[#5F259F] shadow-xs ${className}`}
+      className={`flex items-center justify-center rounded-lg border border-[#5F259F]/25 bg-white px-1.5 shadow-sm ${className}`}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 32 32" className="h-6 w-6" fill="none">
-        <circle cx="16" cy="16" r="13" fill="#5F259F" />
-        <path
-          d="M11 10.5h10.5v2.2h-2.2v8.8h-2.5v-8.8h-2.4v4.6c0 1.4-.9 2.3-2.3 2.3-.9 0-1.6-.3-2.2-.9l1.3-1.7c.3.3.6.4.9.4.4 0 .6-.2.6-.7v-4.2H11v-2.2z"
-          fill="#FFFFFF"
-        />
-      </svg>
+      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#5F259F] shadow-sm">
+        <span className="font-devanagari text-[15px] font-bold leading-none text-white">पे</span>
+      </span>
     </div>
   );
 }
 
-export function AmazonPayLogo({ className = 'h-10 w-12' }: { className?: string }) {
+export function PaytmLogo({ className = 'h-10 w-14' }: { className?: string }) {
   return (
     <div
-      className={`flex items-center justify-center rounded-md border border-slate-200 bg-white px-1 shadow-xs ${className}`}
+      className={`flex items-center justify-center rounded-lg border border-slate-200 bg-white px-1.5 shadow-sm ${className}`}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 64 28" className="h-5 w-auto" fill="none">
+      <div className="flex flex-col items-center leading-none">
+        <span className="text-[11px] font-extrabold tracking-tight">
+          <span className="text-[#002970]">Pay</span>
+          <span className="text-[#00BAF2]">tm</span>
+        </span>
+        <span className="mt-0.5 flex h-[2.5px] w-full overflow-hidden rounded-full">
+          <span className="w-1/2 bg-[#002970]" />
+          <span className="w-1/2 bg-[#00BAF2]" />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function AmazonPayLogo({ className = 'h-10 w-14' }: { className?: string }) {
+  return (
+    <div
+      className={`flex items-center justify-center rounded-lg border border-slate-200 bg-white px-1.5 shadow-sm ${className}`}
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 68 28" className="h-5 w-auto" fill="none">
         <text
           x="5"
           y="15"
           fill="#232F3E"
           fontFamily="Inter, system-ui, sans-serif"
-          fontSize="11.5"
+          fontSize="12"
           fontWeight="800"
           letterSpacing="-0.4"
         >
@@ -75,21 +91,21 @@ export function AmazonPayLogo({ className = 'h-10 w-12' }: { className?: string 
         <text
           x="13"
           y="15"
-          fill="#FF9900"
+          fill="#232F3E"
           fontFamily="Inter, system-ui, sans-serif"
           fontSize="11.5"
-          fontWeight="700"
+          fontWeight="600"
         >
           pay
         </text>
         <path
-          d="M6 19.5c8 4.2 19 4.4 28 .5"
+          d="M5.5 19.2c9 4.5 21 4.6 31 .4"
           stroke="#FF9900"
           strokeWidth="2.1"
           strokeLinecap="round"
         />
         <path
-          d="M31.5 18.2l3.6 1.1-1.3 3.4"
+          d="M34 17.8l3.7 1.1-1.3 3.5"
           stroke="#FF9900"
           strokeWidth="1.9"
           strokeLinecap="round"
@@ -100,26 +116,26 @@ export function AmazonPayLogo({ className = 'h-10 w-12' }: { className?: string 
   );
 }
 
-export function UpiAppsLogo({ className = 'h-10 w-12' }: { className?: string }) {
+export function UpiAppsLogo({ className = 'h-10 w-14' }: { className?: string }) {
   return (
     <div
-      className={`flex items-center justify-center rounded-md border border-slate-200 bg-white px-1 shadow-xs ${className}`}
+      className={`flex items-center justify-center rounded-lg border border-slate-200 bg-white px-1.5 shadow-sm ${className}`}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 56 26" className="h-5 w-auto" fill="none">
+      <svg viewBox="0 0 62 26" className="h-5 w-auto" fill="none">
         <text
           x="4"
           y="17.5"
-          fill="#374151"
+          fill="#1F2937"
           fontFamily="Inter, system-ui, sans-serif"
           fontSize="12.5"
           fontWeight="800"
-          letterSpacing="0.5"
+          letterSpacing="0.4"
         >
           UPI
         </text>
-        <path d="M35 6l7 7-7 7v-4.5L38.5 13 35 10.5V6z" fill="#FF6F00" />
-        <path d="M41 6l7 7-7 7v-4.5L44.5 13 41 10.5V6z" fill="#16A34A" />
+        <path d="M36 5.5l7.5 7.5-7.5 7.5v-4.7l3.8-2.8-3.8-2.8V5.5z" fill="#F47920" />
+        <path d="M42.5 5.5l7.5 7.5-7.5 7.5v-4.7l3.8-2.8-3.8-2.8V5.5z" fill="#138808" />
       </svg>
     </div>
   );

@@ -63,7 +63,7 @@ export default function CustomOrderPage() {
         <div className="container-site py-12">
           <p className="eyebrow text-gold-300">Custom order</p>
           <h1 className="mt-2 font-heading text-3xl text-ivory-100 sm:text-4xl">{order.custom_number}</h1>
-          <p className="mt-2 text-sm text-ivory-200/85">{CUSTOM_STATUS_LABELS[order.status]}</p>
+          <p className="mt-2 text-sm text-ivory-200/90">{CUSTOM_STATUS_LABELS[order.status]}</p>
         </div>
       </div>
 

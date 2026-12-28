@@ -76,7 +76,7 @@ function MobileBottomBar() {
                     </span>
                     <span>{label}</span>
                     {isCart && count > 0 && (
-                      <span className="absolute right-[24%] top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold-400 px-1 text-[0.6rem] font-bold tabular-nums text-indigo-900 shadow-xs">
+                      <span className="absolute right-[24%] top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold-400 px-1 text-[0.6rem] font-bold tabular-nums text-indigo-900 shadow-sm">
                         {count > 9 ? '9+' : count}
                       </span>
                     )}
@@ -232,7 +232,7 @@ function SubpageBackBar() {
   };
 
   return (
-    <div className="border-b border-gold-400/20 bg-ivory-100/95">
+    <div className="hidden border-b border-gold-400/20 bg-ivory-100 lg:block">
       <div className="container-site flex h-10 items-center">
         <button
           type="button"
@@ -255,20 +255,25 @@ function FocusedFlowHeader({ label }: { label: string }) {
   };
 
   return (
-    <header className="sticky top-0 z-50 border-b border-gold-400/25 bg-indigo-900 text-ivory-100 shadow-sm">
+    <header className="sticky top-0 z-50 border-b border-slate-200 bg-white text-slate-900 shadow-sm">
       <div className="container-site flex h-14 items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={goBack}
-          className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-ivory-200/90 transition-colors hover:text-gold-300"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back
-        </button>
-        <Logo variant="light" className="max-w-[115px] sm:max-w-[130px]" />
-        <span className="inline-flex items-center gap-1 text-[0.68rem] font-semibold uppercase tracking-wider text-gold-300">
-          <Lock className="h-3.5 w-3.5 text-green-400" aria-hidden="true" />
-          <span className="hidden sm:inline">{label}</span>
-          <span className="sm:hidden">Secure</span>
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={goBack}
+            aria-label="Go back"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <span className="truncate font-heading text-base font-bold tracking-tight text-slate-900">
+            {label}
+          </span>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[0.68rem] font-semibold text-emerald-700">
+          <Lock className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+          <span className="hidden sm:inline">256-Bit SSL · 100% Secure</span>
+          <span className="sm:hidden">100% Secure</span>
         </span>
       </div>
     </header>
@@ -280,11 +285,19 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const path = location.pathname;
 
-  // Focused full-screen flows (Amazon / Flipkart pattern):
-  // Checkout, Payment Gateway, and Printable Invoice are distraction-free on both mobile & desktop.
-  const isCheckoutOrPay = path.startsWith('/checkout') || path.startsWith('/pay/');
+  // Focused full-screen flows (Amazon / Flipkart / Razorpay pattern):
+  // Checkout, Payment Gateway, Order Confirmation, and Printable Invoice are clean & distraction-free.
+  const isCheckoutOrPay =
+    path.startsWith('/checkout') ||
+    path.startsWith('/pay/') ||
+    path.startsWith('/order-confirmation');
   const isInvoice = path.startsWith('/invoice/');
   const isGuestAuthMobile = path === '/account' && !user;
+  const focusedLabel = path.startsWith('/pay/')
+    ? 'Secure Payment'
+    : path.startsWith('/order-confirmation')
+      ? 'Order Confirmation'
+      : 'Checkout';
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden">
@@ -296,7 +309,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       </a>
 
       {isCheckoutOrPay ? (
-        <FocusedFlowHeader label={path.startsWith('/pay/') ? 'Secure Payment' : 'Secure Checkout'} />
+        <FocusedFlowHeader label={focusedLabel} />
       ) : isInvoice ? null : (
         <div className={isGuestAuthMobile ? 'hidden lg:block' : undefined}>
           <Header />
@@ -312,7 +325,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       </main>
 
       {!isCheckoutOrPay && !isInvoice && <Footer />}
-      {!isCheckoutOrPay && !isInvoice && !isGuestAuthMobile && <MobileBottomBar />}
+      {(!isCheckoutOrPay || path.startsWith('/order-confirmation')) && !isInvoice && !isGuestAuthMobile && <MobileBottomBar />}
       <CartDrawer />
     </div>
   );

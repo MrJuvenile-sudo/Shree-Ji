@@ -29,9 +29,9 @@ function ShopHeader({
   crumbs: { label: string; to?: string }[];
 }) {
   return (
-    <div className="bg-indigo-800">
-      <div className="container-site py-12 sm:py-16">
-        <nav aria-label="Breadcrumb" className="mb-4">
+    <div className="bg-indigo-900">
+      <div className="container-site py-6 sm:py-9">
+        <nav aria-label="Breadcrumb" className="mb-2.5">
           <ol className="flex flex-wrap items-center gap-1 text-xs text-ivory-200/70">
             {crumbs.map((b, i) => (
               <li key={i} className="flex items-center gap-1">
@@ -47,8 +47,8 @@ function ShopHeader({
             ))}
           </ol>
         </nav>
-        <h1 className="font-heading text-4xl font-medium text-ivory-100 sm:text-5xl">{title}</h1>
-        <p className="mt-4 max-w-2xl text-sm leading-relaxed text-ivory-200/80 sm:text-base">{intro}</p>
+        <h1 className="font-heading text-2xl font-bold text-ivory-100 sm:text-4xl">{title}</h1>
+        <p className="mt-2 max-w-2xl text-xs leading-relaxed text-ivory-200/80 sm:text-sm">{intro}</p>
       </div>
     </div>
   );
@@ -159,7 +159,7 @@ export function ProductListing({
                     aria-pressed={active}
                     className={`min-h-[38px] rounded-full border px-4 text-xs font-semibold transition-colors sm:min-h-[42px] sm:text-sm ${
                       active
-                        ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-xs'
+                        ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-sm'
                         : 'border-indigo-700/20 bg-ivory-100 text-indigo-700 hover:border-gold-400'
                     }`}
                   >
@@ -172,7 +172,7 @@ export function ProductListing({
                 aria-pressed={inStock}
                 className={`min-h-[38px] rounded-full border px-4 text-xs font-semibold transition-colors sm:min-h-[42px] sm:text-sm ${
                   inStock
-                    ? 'border-gold-500 bg-gold-400 text-indigo-900 shadow-xs'
+                    ? 'border-gold-500 bg-gold-400 text-indigo-900 shadow-sm'
                     : 'border-indigo-700/20 bg-ivory-100 text-indigo-700 hover:border-gold-400'
                 }`}
               >

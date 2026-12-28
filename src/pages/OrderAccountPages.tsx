@@ -115,19 +115,16 @@ const PAYMENT_LABELS: Record<string, string> = {
   cod: 'Cash on Delivery',
 };
 
-const PAGE_SHELL =
-  'animate-fade-in bg-ivory-100 min-h-screen';
-const BANNER =
-  'bg-indigo-800';
-const BANNER_INNER =
-  'container-site flex flex-col items-center py-12 text-center sm:py-16';
+const PAGE_SHELL = 'animate-fade-in bg-slate-50/70 min-h-screen';
+const BANNER = 'border-b border-slate-200 bg-white';
+const BANNER_INNER = 'container-site py-5 sm:py-7';
 
 function PageBanner({ title, sub }: { title: string; sub: string }) {
   return (
     <div className={BANNER}>
       <div className={BANNER_INNER}>
-        <h1 className="font-heading text-4xl font-medium text-ivory-100 sm:text-5xl">{title}</h1>
-        <p className="mt-3 max-w-md text-sm text-ivory-200/80">{sub}</p>
+        <h1 className="font-heading text-2xl font-bold text-slate-900 sm:text-3xl">{title}</h1>
+        <p className="mt-1 max-w-xl text-xs text-slate-500 sm:text-sm">{sub}</p>
       </div>
     </div>
   );
@@ -602,23 +599,24 @@ export function OrderDetailPage() {
 
   return (
     <div className={PAGE_SHELL}>
-      <div className={BANNER}>
-        <div className={BANNER_INNER}>
-          <span
-            className={`flex h-14 w-14 items-center justify-center rounded-full border ${
-              statusTint(order.status) === 'rust'
-                ? 'border-gold-300/40 bg-gold-400/10 text-gold-300'
-                : 'border-gold-300/40 bg-gold-400/10 text-gold-300'
-            }`}
-          >
-            <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
-          </span>
-          <h1 className="mt-5 font-heading text-4xl font-medium text-ivory-100 sm:text-5xl">
-            {order.order_number}
-          </h1>
-          <p className="mt-3 text-sm text-ivory-200/80">
-            {STATUS_LABELS[order.status] ?? order.status} · Payment {order.payment_status.replace(/_/g, ' ')}
-          </p>
+      <div className="border-b border-slate-200 bg-white">
+        <div className="container-site max-w-3xl py-6 sm:py-8">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">
+                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <h1 className="font-heading text-2xl font-bold text-slate-900 sm:text-3xl">
+                  {order.order_number}
+                </h1>
+                <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
+                  {STATUS_LABELS[order.status] ?? order.status} · Payment {order.payment_status.replace(/_/g, ' ')}
+                </p>
+              </div>
+            </div>
+            <StatusPill status={order.status} />
+          </div>
         </div>
       </div>
 
@@ -876,10 +874,11 @@ export function InvoicePage() {
           {/* Header */}
           <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-gold-400 pb-6">
             <div>
-              <p className="font-heading text-3xl tracking-wide text-indigo-900">SHREEJI</p>
-              <p className="mt-1 text-xs uppercase tracking-widest2 text-gold-600">
-                Divine Craft · Timeless Grace
-              </p>
+              <img
+                src="/Shreeji_Divine_Craft_Logo.png"
+                alt="SHREEJI — Divine Craft, Timeless Grace"
+                className="h-14 w-auto object-contain"
+              />
               <p className="mt-3 text-xs text-indigo-600">
                 Vrindavan, Uttar Pradesh, India
                 <br />

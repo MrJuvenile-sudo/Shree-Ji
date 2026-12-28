@@ -15,7 +15,7 @@ import {
 interface StoreContextValue {
   cart: CartItem[];
   wishlist: WishlistEntry[];
-  addToCart: (product: Product, variantId: string, quantity: number) => boolean;
+  addToCart: (product: Product, variantId: string, quantity: number, openDrawer?: boolean) => boolean;
   updateQuantity: (variantId: string, quantity: number) => void;
   removeFromCart: (variantId: string) => void;
   clearCart: () => void;
@@ -52,25 +52,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setCart((items) => items.map((i) => ({ ...i, quantity: Math.min(i.quantity, i.maxStock) })));
   }, []);
 
-  const addToCart = useCallback((product: Product, variantId: string, quantity: number) => {
+  const addToCart = useCallback((product: Product, variantId: string, quantity: number, openDrawer = true) => {
     const item = productToCartItem(product, variantId, quantity);
     if (!item) return false;
-    let added = false;
     setCart((items) => {
       const existing = items.find((i) => i.variantId === item.variantId);
       if (existing) {
-        added = true;
         return items.map((i) =>
           i.variantId === item.variantId
             ? { ...i, quantity: Math.min(i.quantity + item.quantity, i.maxStock) }
             : i
         );
       }
-      added = true;
       return [...items, item];
     });
-    setCartOpen(true);
-    return added;
+    setCartOpen(openDrawer);
+    return true;
   }, []);
 
   const updateQuantity = useCallback((variantId: string, quantity: number) => {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Lock, AlertCircle, Smartphone, MessageCircle, Banknote, TicketPercent, Check, X } from 'lucide-react';
+import { Lock, AlertCircle, Smartphone, MessageCircle, Banknote, TicketPercent, Check, X, ShieldCheck, ShoppingBag } from 'lucide-react';
+import { AmazonPayLogo, GPayLogo, PaytmLogo, PhonePeLogo, UpiAppsLogo } from '@/components/PaymentAppLogos';
 import { useStore } from '@/lib/store-context';
 import { supabase } from '@/lib/supabase';
 import { usePaymentSettings } from '@/lib/settings';
@@ -244,15 +245,16 @@ export default function CheckoutPage() {
 
   if (cart.length === 0 && !submitting) {
     return (
-      <div className="animate-fade-in">
-        <div className="bg-indigo-800">
-          <div className="container-site py-12 sm:py-16">
-            <h1 className="font-heading text-4xl font-medium text-ivory-100 sm:text-5xl">Checkout</h1>
+      <div className="min-h-[70vh] bg-slate-50/70 py-14 animate-fade-in">
+        <div className="container-site max-w-lg">
+          <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm sm:p-10">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-800">
+              <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <h1 className="mt-4 font-heading text-2xl font-bold text-slate-900">Your shopping bag is empty</h1>
+            <p className="mt-2 text-sm text-slate-500">Add items to your bag to continue to checkout.</p>
+            <Link to="/shop" className="btn-primary mt-6 rounded-lg">Browse the Collection</Link>
           </div>
-        </div>
-        <div className="container-site py-16 text-center">
-          <p className="text-sm text-indigo-500">Your cart is empty.</p>
-          <Link to="/shop" className="btn-primary mt-6">Browse the Collection</Link>
         </div>
       </div>
     );
@@ -260,42 +262,57 @@ export default function CheckoutPage() {
 
   const field = (key: keyof FormState, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}, optional = false) => (
     <div>
-      <label htmlFor={`checkout-${key}`} className="mb-1 block text-xs font-medium text-indigo-600">
-        {label} {optional && <span className="text-indigo-400">(optional)</span>}
+      <label htmlFor={`checkout-${key}`} className="mb-1.5 block text-xs font-semibold text-slate-700">
+        {label} {optional && <span className="font-normal text-slate-400">(optional)</span>}
       </label>
       <input
         id={`checkout-${key}`}
         value={form[key]}
         onChange={set(key)}
         aria-invalid={!!errors[key]}
-        className={`min-h-[48px] w-full border bg-ivory-100 px-3 text-sm text-indigo-800 placeholder:text-indigo-400/60 focus:outline-none ${
-          errors[key] ? 'border-rust-400' : 'border-indigo-700/30 focus:border-gold-400'
+        className={`min-h-[46px] w-full rounded-lg border bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+          errors[key]
+            ? 'border-rose-400 focus:ring-rose-200'
+            : 'border-slate-300 focus:border-indigo-700 focus:ring-indigo-700/10'
         }`}
         {...props}
       />
-      {errors[key] && <p className="mt-1 text-xs text-rust-400">{errors[key]}</p>}
+      {errors[key] && <p className="mt-1 text-xs text-rose-600">{errors[key]}</p>}
     </div>
   );
 
-  const methodOptions: { id: PaymentMethod; label: string; hint: string; Icon: typeof Smartphone }[] = [];
-  if (upiAvailable) methodOptions.push({ id: 'upi', label: 'UPI', hint: 'Pay via QR Code, Google Pay, PhonePe, Amazon Pay or any UPI app', Icon: Smartphone });
-  if (whatsappAvailable) methodOptions.push({ id: 'whatsapp', label: 'WhatsApp order', hint: 'Place your order and confirm directly with our team on WhatsApp', Icon: MessageCircle });
-  if (codAvailable) methodOptions.push({ id: 'cod', label: 'Cash on Delivery', hint: paymentSettings?.cod_note || 'Pay via cash or UPI when your order is delivered', Icon: Banknote });
+  const methodOptions: { id: PaymentMethod; label: string; badge: string; hint: string; Icon: typeof Smartphone }[] = [];
+  if (upiAvailable) methodOptions.push({ id: 'upi', label: 'UPI Payment', badge: 'Instant · Zero Fee', hint: 'QR Code, Google Pay, PhonePe, Paytm, Amazon Pay & all UPI apps', Icon: Smartphone });
+  if (whatsappAvailable) methodOptions.push({ id: 'whatsapp', label: 'WhatsApp Order', badge: 'Personal Support', hint: 'Confirm and complete your order directly on WhatsApp', Icon: MessageCircle });
+  if (codAvailable) methodOptions.push({ id: 'cod', label: 'Cash on Delivery', badge: 'Pay at Door', hint: paymentSettings?.cod_note || 'Pay via cash or UPI when your order is delivered', Icon: Banknote });
 
   return (
-    <div className="animate-fade-in">
-      <div className="bg-indigo-800">
-        <div className="container-site py-12 sm:py-16">
-          <h1 className="font-heading text-4xl font-medium text-ivory-100 sm:text-5xl">Checkout</h1>
-          <p className="mt-3 text-sm text-ivory-200/80">
-            Guest checkout — no account needed. All charges shown before you confirm.
-          </p>
+    <div className="min-h-screen bg-slate-50/80 animate-fade-in">
+      {/* Minimal Amazon/Flipkart-style 3-step Checkout Stepper */}
+      <div className="border-b border-slate-200 bg-white">
+        <div className="container-site py-3">
+          <ol className="mx-auto flex max-w-md items-center justify-between text-xs" aria-label="Checkout progress">
+            <li className="flex items-center gap-1.5 font-medium text-emerald-700">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[0.65rem] text-white">✓</span>
+              <span>Bag</span>
+            </li>
+            <span className="h-px flex-1 mx-3 bg-emerald-500/40" aria-hidden="true" />
+            <li className="flex items-center gap-1.5 font-semibold text-indigo-900">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-900 text-[0.65rem] font-bold text-white">2</span>
+              <span>Address &amp; Review</span>
+            </li>
+            <span className="h-px flex-1 mx-3 bg-slate-200" aria-hidden="true" />
+            <li className="flex items-center gap-1.5 font-medium text-slate-400">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full border border-slate-300 bg-white text-[0.65rem]">3</span>
+              <span>Payment</span>
+            </li>
+          </ol>
         </div>
       </div>
 
-      <form id="checkout-form" onSubmit={submit} className="container-site pb-28 pt-10 sm:py-14 lg:pb-14" noValidate>
+      <form id="checkout-form" onSubmit={submit} className="container-site pb-28 pt-5 sm:py-8 lg:pb-14" noValidate>
         {/* Mobile summary first */}
-        <div className="mb-8 lg:hidden">
+        <div className="mb-5 lg:hidden">
           <CheckoutSummary
             cart={cart}
             totals={displayTotals}
@@ -311,34 +328,37 @@ export default function CheckoutPage() {
           />
         </div>
 
-        <div className="grid gap-10 lg:grid-cols-3 lg:gap-16">
-          <div className="space-y-6 lg:col-span-2">
-          <section aria-labelledby="contact-heading">
-            <h2 id="contact-heading" className="font-heading text-2xl text-indigo-800">Contact</h2>
-            <span className="mt-3 block h-px w-12 bg-gold-400" aria-hidden="true" />
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-6 lg:grid-cols-3 lg:gap-10">
+          <div className="space-y-5 lg:col-span-2">
+          <section aria-labelledby="contact-heading" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <h2 id="contact-heading" className="font-heading text-lg font-bold text-slate-900">1. Contact Details</h2>
+              <span className="text-[0.7rem] font-medium text-slate-500">Guest checkout enabled</span>
+            </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {field('full_name', 'Full name', { autoComplete: 'name', placeholder: 'Your name' })}
               {field('phone', 'Mobile number', { inputMode: 'numeric', autoComplete: 'tel', placeholder: '10-digit mobile' })}
               {field('email', 'Email', { type: 'email', autoComplete: 'email', placeholder: 'you@example.com' }, true)}
             </div>
           </section>
 
-          <section aria-labelledby="address-heading">
-            <h2 id="address-heading" className="font-heading text-2xl text-indigo-800">Delivery Address</h2>
-            <span className="mt-3 block h-px w-12 bg-gold-400" aria-hidden="true" />
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              {field('line1', 'Address line 1', { autoComplete: 'address-line1', placeholder: 'House / street' })}
+          <section aria-labelledby="address-heading" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <h2 id="address-heading" className="border-b border-slate-100 pb-3 font-heading text-lg font-bold text-slate-900">2. Delivery Address</h2>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              {field('line1', 'Address line 1', { autoComplete: 'address-line1', placeholder: 'House no., building, street' })}
               {field('line2', 'Address line 2', { autoComplete: 'address-line2', placeholder: 'Landmark, area' }, true)}
-              {field('city', 'City', { autoComplete: 'address-level2' })}
+              {field('city', 'City', { autoComplete: 'address-level2', placeholder: 'City' })}
               <div>
-                <label htmlFor="checkout-state" className="mb-1 block text-xs font-medium text-indigo-600">State</label>
+                <label htmlFor="checkout-state" className="mb-1.5 block text-xs font-semibold text-slate-700">State</label>
                 <select
                   id="checkout-state"
                   value={form.state}
                   onChange={set('state')}
                   aria-invalid={!!errors.state}
-                  className={`min-h-[48px] w-full border bg-ivory-100 px-3 text-sm text-indigo-800 focus:outline-none ${
-                    errors.state ? 'border-rust-400' : 'border-indigo-700/30 focus:border-gold-400'
+                  className={`min-h-[46px] w-full rounded-lg border bg-white px-3.5 text-sm text-slate-900 focus:outline-none focus:ring-2 ${
+                    errors.state
+                      ? 'border-rose-400 focus:ring-rose-200'
+                      : 'border-slate-300 focus:border-indigo-700 focus:ring-indigo-700/10'
                   }`}
                 >
                   <option value="">Select state</option>
@@ -346,61 +366,86 @@ export default function CheckoutPage() {
                     <option key={s} value={s}>{s}</option>
                   ))}
                 </select>
-                {errors.state && <p className="mt-1 text-xs text-rust-400">{errors.state}</p>}
+                {errors.state && <p className="mt-1 text-xs text-rose-600">{errors.state}</p>}
               </div>
               {field('pincode', 'Pincode', { inputMode: 'numeric', autoComplete: 'postal-code', placeholder: '6-digit pincode' })}
             </div>
           </section>
 
-          <section aria-labelledby="payment-heading">
-            <h2 id="payment-heading" className="font-heading text-2xl text-indigo-800">Payment</h2>
-            <span className="mt-3 block h-px w-12 bg-gold-400" aria-hidden="true" />
+          <section aria-labelledby="payment-heading" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <h2 id="payment-heading" className="font-heading text-lg font-bold text-slate-900">3. Payment Method</h2>
+              <span className="inline-flex items-center gap-1 text-[0.7rem] font-medium text-emerald-700">
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" /> Safe &amp; Encrypted
+              </span>
+            </div>
             {methodOptions.length === 0 ? (
-              <p className="mt-5 border border-gold-400/30 bg-cream-200 px-4 py-3 text-sm text-indigo-600">
+              <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-slate-700">
                 Online payment methods are being set up. Please check back shortly — Radhe Radhe.
               </p>
             ) : (
-              <div className="mt-5 space-y-2" role="radiogroup" aria-label="Payment method">
-                {methodOptions.map(({ id, label, hint, Icon }) => (
-                  <label
-                    key={id}
-                    className={`flex cursor-pointer items-start gap-3 border p-4 transition-colors ${
-                      method === id ? 'border-gold-400 bg-cream-200/70' : 'border-indigo-700/25 bg-ivory-100 hover:border-gold-400/60'
-                    } ${id === 'cod' && codBlocked ? 'opacity-50' : ''}`}
-                  >
-                    <input
-                      type="radio"
-                      name="payment-method"
-                      value={id}
-                      checked={method === id}
-                      onChange={() => setMethod(id)}
-                      disabled={id === 'cod' && codBlocked}
-                      className="mt-1 accent-indigo-700"
-                    />
-                    <Icon className="mt-0.5 h-5 w-5 shrink-0 text-gold-600" aria-hidden="true" />
-                    <span>
-                      <span className="block text-sm font-medium text-indigo-800">{label}</span>
-                      <span className="mt-0.5 block text-xs text-indigo-500">
-                        {id === 'cod' && codBlocked
-                          ? codBlocked && couponState.status === 'valid'
-                            ? `Available on orders above ₹${paymentSettings?.cod_min_total?.toLocaleString('en-IN')} after discounts — remove the coupon to use COD`
-                            : `Available on orders above ₹${paymentSettings?.cod_min_total?.toLocaleString('en-IN')}`
-                          : hint}
+              <div className="mt-4 space-y-2.5" role="radiogroup" aria-label="Payment method">
+                {methodOptions.map(({ id, label, badge, hint, Icon }) => {
+                  const active = method === id;
+                  return (
+                    <label
+                      key={id}
+                      className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-all ${
+                        active
+                          ? 'border-indigo-800 bg-indigo-50/40 ring-1 ring-indigo-800'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      } ${id === 'cod' && codBlocked ? 'cursor-not-allowed opacity-50' : ''}`}
+                    >
+                      <input
+                        type="radio"
+                        name="payment-method"
+                        value={id}
+                        checked={active}
+                        onChange={() => setMethod(id)}
+                        disabled={id === 'cod' && codBlocked}
+                        className="mt-1 accent-indigo-800"
+                      />
+                      <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${active ? 'bg-indigo-800 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                        <Icon className="h-4 w-4" aria-hidden="true" />
                       </span>
-                    </span>
-                  </label>
-                ))}
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-slate-900">{label}</span>
+                          <span className={`rounded-full px-2 py-0.5 text-[0.62rem] font-semibold ${id === 'upi' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                            {badge}
+                          </span>
+                        </span>
+                        <span className="mt-0.5 block text-xs text-slate-500">
+                          {id === 'cod' && codBlocked
+                            ? codBlocked && couponState.status === 'valid'
+                              ? `Available on orders above ₹${paymentSettings?.cod_min_total?.toLocaleString('en-IN')} after discounts — remove the coupon to use COD`
+                              : `Available on orders above ₹${paymentSettings?.cod_min_total?.toLocaleString('en-IN')}`
+                            : hint}
+                        </span>
+                        {id === 'upi' && (
+                          <span className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                            <GPayLogo className="h-7 w-11 px-1" />
+                            <PhonePeLogo className="h-7 w-9 px-1" />
+                            <PaytmLogo className="h-7 w-11 px-1" />
+                            <AmazonPayLogo className="h-7 w-11 px-1" />
+                            <UpiAppsLogo className="h-7 w-11 px-1" />
+                          </span>
+                        )}
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
             )}
             {paymentSettings?.payment_instructions && (
-              <p className="mt-3 text-xs text-indigo-500">{paymentSettings.payment_instructions}</p>
+              <p className="mt-3 text-xs text-slate-500">{paymentSettings.payment_instructions}</p>
             )}
           </section>
 
           {serverError && (
-            <div className="flex items-start gap-2 border border-rust-200 bg-rust-50 px-4 py-3" role="alert">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rust-400" aria-hidden="true" />
-              <p className="text-sm text-rust-500">{serverError}</p>
+            <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3" role="alert">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
+              <p className="text-sm text-rose-700">{serverError}</p>
             </div>
           )}
         </div>
@@ -424,16 +469,16 @@ export default function CheckoutPage() {
         </div>
       </form>
 
-      {/* Sticky mobile order bar — flush at bottom like Amazon/Flipkart */}
+      {/* Sticky mobile order bar — solid white background, flush at bottom like Amazon/Flipkart */}
       {!submitting && (
-        <div className="fixed inset-x-0 bottom-0 z-50 border-t border-gold-400/40 bg-white/98 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(49,10,24,0.10)] backdrop-blur lg:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-200 bg-white px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-[0_-6px_24px_rgba(15,23,42,0.12)] lg:hidden">
           <div className="flex items-center gap-3">
             <div className="min-w-0">
-              <p className="text-[0.68rem] uppercase tracking-widest2 text-indigo-500">Total</p>
-              <p className="font-heading text-lg font-bold leading-tight tabular-nums text-indigo-900">
+              <p className="text-[0.65rem] font-semibold uppercase tracking-wider text-slate-500">Total Payable</p>
+              <p className="font-heading text-lg font-bold leading-tight tabular-nums text-slate-900">
                 ₹{displayTotals.total.toLocaleString('en-IN')}
                 {discount > 0 && (
-                  <span className="ml-1.5 text-xs font-normal text-gold-600 line-through">
+                  <span className="ml-1.5 text-xs font-normal text-slate-400 line-through">
                     ₹{(totals.subtotal + displayTotals.shipping).toLocaleString('en-IN')}
                   </span>
                 )}
@@ -443,10 +488,10 @@ export default function CheckoutPage() {
               type="button"
               onClick={() => void submit()}
               disabled={submitting || !fallbackMethod}
-              className="btn-gold shrink-0 flex-1 font-semibold disabled:opacity-50"
+              className="btn-gold shrink-0 flex-1 rounded-lg font-bold disabled:opacity-50"
             >
               <Lock className="h-4 w-4" aria-hidden="true" />
-              {submitting ? 'Placing…' : 'Place Order'}
+              {submitting ? 'Placing…' : method === 'upi' ? 'Continue to Pay' : 'Place Order'}
             </button>
           </div>
         </div>
@@ -497,34 +542,36 @@ function CheckoutSummary({
   showPlaceButton: boolean;
 }) {
   return (
-    <div className="border border-gold-400/30 bg-ivory-100 p-6 lg:sticky lg:top-32">
-      <h2 className="font-heading text-2xl text-indigo-800">Your Order</h2>
-      <span className="mt-3 block h-px w-12 bg-gold-400" aria-hidden="true" />
+    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:sticky lg:top-20">
+      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h2 className="font-heading text-lg font-bold text-slate-900">Order Summary</h2>
+        <span className="text-xs font-medium text-slate-500">{cart.reduce((s, i) => s + i.quantity, 0)} item(s)</span>
+      </div>
       <ul className="mt-4 space-y-3">
         {cart.map((i) => (
-          <li key={i.variantId} className="flex gap-3">
+          <li key={i.variantId} className="flex items-center gap-3">
             <img
               src={productImageUrl(i.imageUrl)}
               alt=""
               width={44}
               height={56}
               loading="lazy"
-              className="h-14 w-11 rounded-sm object-cover"
+              className="h-14 w-11 rounded-md border border-slate-100 object-cover"
             />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-indigo-800">{i.name}</p>
-              <p className="text-xs text-indigo-500">
-                {i.size} × {i.quantity}
+              <p className="truncate text-sm font-medium text-slate-900">{i.name}</p>
+              <p className="text-xs text-slate-500">
+                Size {i.size} × {i.quantity}
               </p>
             </div>
-            <p className="text-sm text-indigo-700">₹{(i.price * i.quantity).toLocaleString('en-IN')}</p>
+            <p className="text-sm font-semibold tabular-nums text-slate-900">₹{(i.price * i.quantity).toLocaleString('en-IN')}</p>
           </li>
         ))}
       </ul>
 
       <div className="mt-5">
-        <label htmlFor="coupon" className="mb-1 block text-xs font-medium text-indigo-600">
-          Coupon code <span className="text-indigo-400">(if you have one)</span>
+        <label htmlFor="coupon" className="mb-1.5 block text-xs font-semibold text-slate-700">
+          Coupon code <span className="font-normal text-slate-400">(optional)</span>
         </label>
         <div className="flex gap-2">
           <input
@@ -538,13 +585,13 @@ function CheckoutSummary({
               }
             }}
             placeholder="e.g. RADHE10"
-            className="min-h-[44px] w-full min-w-0 border border-indigo-700/30 bg-ivory-200 px-3 text-sm uppercase text-indigo-800 placeholder:normal-case placeholder:text-indigo-400/60 focus:border-gold-400 focus:outline-none"
+            className="min-h-[42px] w-full min-w-0 rounded-lg border border-slate-300 bg-slate-50 px-3 text-sm uppercase text-slate-900 placeholder:normal-case placeholder:text-slate-400 focus:border-indigo-700 focus:bg-white focus:outline-none"
           />
           <button
             type="button"
             onClick={onApplyCoupon}
             disabled={couponState.status === 'checking' || !coupon.trim()}
-            className="btn-outline inline-flex shrink-0 items-center gap-1.5 px-4 disabled:opacity-50"
+            className="btn-outline inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold disabled:opacity-50"
           >
             {couponState.status === 'checking' ? (
               'Checking…'
@@ -560,19 +607,19 @@ function CheckoutSummary({
           </button>
         </div>
         {couponState.status === 'valid' && (
-          <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-green-700" role="status">
+          <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-emerald-700" role="status">
             <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             {couponState.message} ({couponState.code})
           </p>
         )}
         {couponState.status === 'invalid' && (
-          <p className="mt-1.5 flex items-start gap-1.5 text-xs text-rust-500" role="alert">
+          <p className="mt-1.5 flex items-start gap-1.5 text-xs text-rose-600" role="alert">
             <X className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             {couponState.message}
           </p>
         )}
         {couponState.status === 'idle' && (
-          <p className="mt-1 text-[0.68rem] text-indigo-400">Tap Apply to check your code before ordering.</p>
+          <p className="mt-1 text-[0.68rem] text-slate-400">Tap Apply to check your code before ordering.</p>
         )}
         {couponState.status === 'valid' && (
           <button
@@ -580,34 +627,36 @@ function CheckoutSummary({
             onClick={() => {
               setCoupon('');
             }}
-            className="mt-1 text-[0.68rem] text-indigo-500 underline underline-offset-2 hover:text-rust-400"
+            className="mt-1 text-[0.68rem] text-slate-500 underline underline-offset-2 hover:text-rose-600"
           >
             Remove coupon
           </button>
         )}
       </div>
 
-      <dl className="mt-5 space-y-2 border-t border-gold-400/20 pt-4 text-sm">
-        <div className="flex justify-between text-indigo-600">
+      <dl className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-sm">
+        <div className="flex justify-between text-slate-600">
           <dt>Subtotal</dt>
-          <dd>₹{totals.subtotal.toLocaleString('en-IN')}</dd>
+          <dd className="tabular-nums">₹{totals.subtotal.toLocaleString('en-IN')}</dd>
         </div>
         {totals.discount > 0 && (
-          <div className="flex justify-between font-medium text-green-700">
+          <div className="flex justify-between font-medium text-emerald-700">
             <dt>Coupon discount</dt>
-            <dd>-₹{totals.discount.toLocaleString('en-IN')}</dd>
+            <dd className="tabular-nums">-₹{totals.discount.toLocaleString('en-IN')}</dd>
           </div>
         )}
-        <div className="flex justify-between text-indigo-600">
-          <dt>Shipping</dt>
-          <dd>{totals.shipping === 0 ? 'Free' : `₹${totals.shipping}`}</dd>
+        <div className="flex justify-between text-slate-600">
+          <dt>Delivery</dt>
+          <dd className={totals.shipping === 0 ? 'font-medium text-emerald-700' : 'tabular-nums'}>
+            {totals.shipping === 0 ? 'FREE' : `₹${totals.shipping}`}
+          </dd>
         </div>
-        <div className="flex justify-between border-t border-gold-400/20 pt-3 text-base font-medium text-indigo-800">
-          <dt>Total</dt>
-          <dd>
+        <div className="flex justify-between border-t border-slate-200 pt-3 text-base font-bold text-slate-900">
+          <dt>Total Payable</dt>
+          <dd className="tabular-nums">
             ₹{totals.total.toLocaleString('en-IN')}
             {totals.discount > 0 && (
-              <span className="ml-2 text-xs font-normal text-indigo-400 line-through">
+              <span className="ml-2 text-xs font-normal text-slate-400 line-through">
                 ₹{(totals.subtotal + totals.shipping).toLocaleString('en-IN')}
               </span>
             )}
@@ -620,17 +669,17 @@ function CheckoutSummary({
           <button
             type="submit"
             disabled={submitting || !canSubmit}
-            className="btn-gold mt-5 w-full disabled:opacity-50"
+            className="btn-gold mt-5 w-full rounded-lg font-bold disabled:opacity-50"
           >
             <Lock className="h-4 w-4" aria-hidden="true" />
-            {submitting ? 'Placing your order…' : 'Place Order'}
+            {submitting ? 'Placing your order…' : method === 'upi' ? 'Continue to UPI Payment' : 'Place Order'}
           </button>
-          <p className="mt-3 text-center text-[0.68rem] text-indigo-400">
+          <p className="mt-3 text-center text-[0.7rem] text-slate-500">
             {method === 'upi' && upiAvailable
-              ? 'After placing the order you will be taken to our secure UPI payment gateway (QR, GPay, PhonePe, Amazon Pay & more).'
+              ? 'Next: Pay via QR, GPay, PhonePe, Paytm or Amazon Pay on our secure UPI gateway.'
               : method === 'whatsapp'
-                ? 'Your order will be saved and you can send it on WhatsApp in one tap.'
-                : 'Your order is confirmed immediately — pay when your order arrives at your doorstep.'}
+                ? 'Your order will be saved and ready to send on WhatsApp in one tap.'
+                : 'Your order is confirmed immediately — pay when your order arrives.'}
           </p>
         </>
       )}

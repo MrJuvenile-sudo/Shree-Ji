@@ -43,7 +43,7 @@ export default function QuickViewModal({ product, onClose }: QuickViewModalProps
     if (selectedVariant) addToCart(product, selectedVariant.id, qty);
   };
   const handleBuyNow = () => {
-    if (selectedVariant && addToCart(product, selectedVariant.id, qty)) {
+    if (selectedVariant && addToCart(product, selectedVariant.id, qty, false)) {
       onClose();
       navigate('/checkout');
     }

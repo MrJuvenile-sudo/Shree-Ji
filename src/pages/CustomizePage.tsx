@@ -134,10 +134,9 @@ export default function CustomizePage() {
           <h1 className="mt-3 font-heading text-4xl font-medium leading-tight text-ivory-100 sm:text-5xl">
             Your Devotion. Your Design. Your Style.
           </h1>
-          <p className="mt-4 max-w-2xl text-sm leading-relaxed text-ivory-200/85 sm:text-base">
-            The full customiser is being built with owner-approved artwork and verified print
-            settings. Until it opens, you can send a design request and the SHREEJI team will
-            work with you personally.
+          <p className="mt-4 max-w-2xl text-sm leading-relaxed text-ivory-200/90 sm:text-base">
+            Select a base silhouette below and share your devotional concept or artwork — our
+            design studio team will craft a personalized custom mockup for your approval.
           </p>
         </div>
       </div>
@@ -198,7 +197,7 @@ export default function CustomizePage() {
                       <div className="aspect-[4/5] overflow-hidden bg-cream-300">
                         <img
                           src={productImageUrl(p.image_url)}
-                          alt={`${p.name} — placeholder image`}
+                          alt={`${p.name} — customisable devotional piece`}
                           width={320}
                           height={400}
                           loading="lazy"

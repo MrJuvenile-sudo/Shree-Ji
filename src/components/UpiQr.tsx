@@ -47,40 +47,41 @@ export function UpiQrCard({
   if (!vpa) return null;
 
   return (
-    <div className="flex flex-col items-center gap-3 border border-gold-400/40 bg-ivory-100 p-4">
+    <div className="flex flex-col items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       {dataUrl && (
-        <img
-          src={dataUrl}
-          alt={`UPI QR code to pay ${amount} rupees to ${payee}`}
-          className="h-44 w-44"
-          width={176}
-          height={176}
-        />
+        <div className="rounded-lg border border-slate-200 bg-white p-2">
+          <img
+            src={dataUrl}
+            alt={`UPI QR code to pay ${amount} rupees to ${payee}`}
+            className="h-44 w-44"
+            width={176}
+            height={176}
+          />
+        </div>
       )}
       {!dataUrl && !failed && (
         <div className="flex h-44 w-44 items-center justify-center" aria-hidden="true">
-          <div className="h-44 w-44 animate-pulse bg-ivory-300" />
+          <div className="h-44 w-44 animate-pulse rounded-lg bg-slate-100" />
         </div>
       )}
       {failed && (
         <div
-          className="flex h-44 w-44 flex-col items-center justify-center gap-2 border border-rust-200 bg-rust-50 p-3 text-center"
+          className="flex h-44 w-44 flex-col items-center justify-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-center"
           role="status"
         >
-          <Smartphone className="h-6 w-6 text-rust-400" aria-hidden="true" />
-          <p className="text-xs text-rust-500">
-            The QR code could not be shown. Use the pay button below instead.
+          <Smartphone className="h-6 w-6 text-rose-500" aria-hidden="true" />
+          <p className="text-xs text-rose-600">
+            The QR code could not be shown. Use a UPI app option below instead.
           </p>
         </div>
       )}
-      <p className="text-center text-xs text-indigo-500">
-        Scan with any UPI app — GPay, PhonePe, Paytm — to pay{' '}
-        <span className="font-medium">₹{amount.toLocaleString('en-IN')}</span> to{' '}
-        <span className="font-medium">{payee || vpa}</span>
+      <p className="text-center text-xs text-slate-600">
+        Scan with any UPI app to pay{' '}
+        <span className="font-bold text-slate-900">₹{amount.toLocaleString('en-IN')}</span> to{' '}
+        <span className="font-semibold text-slate-800">{payee || vpa}</span>
       </p>
-      <p className="text-center text-[0.68rem] text-indigo-400">
-        Your UPI ID and payment details stay between you and the store — the code is created on your
-        device.
+      <p className="text-center text-[0.68rem] text-slate-400">
+        Dynamic QR generated on your device · Exact amount pre-locked
       </p>
     </div>
   );

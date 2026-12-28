@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Heart, ShoppingBag, Package, MapPin, MessageCircle, ShieldCheck, ChevronRight, Truck, LogOut, User, Printer, Eye, EyeOff, Mail, KeyRound } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Heart, ShoppingBag, Package, MapPin, MessageCircle, ShieldCheck, ChevronRight, Truck, LogOut, User, Printer, Eye, EyeOff, Mail, KeyRound, ArrowLeft } from 'lucide-react';
 import { useStore } from '@/lib/store-context';
 import { useAuth } from '@/lib/auth';
 import { usePaymentSettings } from '@/lib/settings';
@@ -8,11 +8,13 @@ import { buildGeneralWhatsAppMessage, buildWhatsAppChatUrl } from '@/lib/whatsap
 import { supabase } from '@/lib/supabase';
 import { fetchProducts, type Product } from '@/lib/products';
 import { DbProductCard, ProductGridSkeleton, CarouselSkeleton } from '@/components/CatalogUI';
+import QuickViewModal from '@/components/QuickViewModalDb';
 
 export function WishlistPage() {
-  const { wishlist, isWishlisted, toggleWishlist } = useStore();
+  const { wishlist } = useStore();
   const [products, setProducts] = useState<Product[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [quickView, setQuickView] = useState<Product | null>(null);
 
   useEffect(() => {
     if (wishlist.length === 0) {
@@ -34,25 +36,28 @@ export function WishlistPage() {
   }, [wishlist]);
 
   return (
-    <div className="animate-fade-in">
-      <div className="bg-indigo-800">
-        <div className="container-site flex flex-col items-center py-14 text-center sm:py-20">
-          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-gold-400/15 text-gold-300">
-            <Heart className="h-6 w-6" aria-hidden="true" />
-          </span>
-          <h1 className="mt-5 font-heading text-4xl font-medium text-ivory-100 sm:text-5xl">
-            Your Wishlist
-          </h1>
-          <span className="divider-gold mt-5" aria-hidden="true" />
-          <p className="mt-5 max-w-xl text-sm text-ivory-200/80 sm:text-base">
-            Designs you love, saved in one place on this device.
-          </p>
+    <div className="min-h-screen bg-slate-50/70 animate-fade-in">
+      <div className="border-b border-slate-200 bg-white">
+        <div className="container-site flex flex-wrap items-center justify-between gap-2 py-4 sm:py-6">
+          <div>
+            <h1 className="font-heading text-2xl font-bold text-slate-900 sm:text-3xl">
+              My Wishlist
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Designs you saved, ready whenever you are
+            </p>
+          </div>
+          {products && products.length > 0 && (
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+              {products.length} saved
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="container-site py-14">
+      <div className="container-site py-8 sm:py-10">
         {error && (
-          <p className="border border-rust-200 bg-rust-50 px-4 py-3 text-sm text-rust-500" role="alert">
+          <p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
             {error}
           </p>
         )}
@@ -60,39 +65,27 @@ export function WishlistPage() {
         {!error && products === null && <ProductGridSkeleton count={8} />}
 
         {!error && products !== null && products.length === 0 && (
-          <div className="mx-auto max-w-xl border border-gold-400/40 bg-ivory-100 p-8 text-center sm:p-10">
-            <h2 className="font-heading text-2xl text-indigo-800">Nothing saved yet</h2>
-            <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-indigo-500">
-              Tap the heart on any design and it will wait for you here.
+          <div className="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm sm:p-10">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-pink-50 text-pink-600">
+              <Heart className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <h2 className="mt-4 font-heading text-xl font-bold text-slate-900">Your wishlist is empty</h2>
+            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-500">
+              Tap the heart on any design while browsing to save it here.
             </p>
-            <Link to="/shop" className="btn-outline mt-6">Browse the collection</Link>
+            <Link to="/shop" className="btn-primary mt-6 rounded-lg">Browse the Collection</Link>
           </div>
         )}
 
         {!error && products !== null && products.length > 0 && (
-          <>
-            <p className="mb-6 text-sm text-indigo-500">
-              {products.length} saved design{products.length === 1 ? '' : 's'}
-            </p>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 lg:grid-cols-4">
-              {products.map((p) => (
-                <div key={p.id} className="relative">
-                  <DbProductCard product={p} />
-                  {isWishlisted(p.id) && (
-                    <button
-                      onClick={() => toggleWishlist(p)}
-                      aria-label={`Remove ${p.name} from wishlist`}
-                      className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-ivory-100/90 text-rust-400 shadow-sm transition-colors hover:text-rust-500"
-                    >
-                      <Heart className="h-4 w-4 fill-current" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </>
+          <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
+            {products.map((p) => (
+              <DbProductCard key={p.id} product={p} onQuickView={setQuickView} />
+            ))}
+          </div>
         )}
       </div>
+      {quickView && <QuickViewModal product={quickView} onClose={() => setQuickView(null)} />}
     </div>
   );
 }
@@ -227,30 +220,30 @@ export function AccountPage() {
             <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
               <Link
                 to="/account/orders"
-                className="rounded-sm border border-gold-400/35 bg-ivory-100/10 px-3.5 py-3 text-center backdrop-blur-xs transition-colors hover:border-gold-300 hover:bg-ivory-100/15"
+                className="rounded-sm border border-gold-400/35 bg-ivory-100/10 px-3.5 py-3 text-center backdrop-blur-sm transition-colors hover:border-gold-300 hover:bg-ivory-100/15"
               >
                 <p className="font-heading text-xl font-bold tabular-nums text-gold-300 sm:text-2xl">
                   {orders ? orders.length : '—'}
                 </p>
-                <p className="text-[0.65rem] font-medium uppercase tracking-wider text-ivory-200/85">Orders</p>
+                <p className="text-[0.65rem] font-medium uppercase tracking-wider text-ivory-200/90">Orders</p>
               </Link>
               <Link
                 to="/wishlist"
-                className="rounded-sm border border-gold-400/35 bg-ivory-100/10 px-3.5 py-3 text-center backdrop-blur-xs transition-colors hover:border-gold-300 hover:bg-ivory-100/15"
+                className="rounded-sm border border-gold-400/35 bg-ivory-100/10 px-3.5 py-3 text-center backdrop-blur-sm transition-colors hover:border-gold-300 hover:bg-ivory-100/15"
               >
                 <p className="font-heading text-xl font-bold tabular-nums text-gold-300 sm:text-2xl">
                   {wishlist.length}
                 </p>
-                <p className="text-[0.65rem] font-medium uppercase tracking-wider text-ivory-200/85">Wishlist</p>
+                <p className="text-[0.65rem] font-medium uppercase tracking-wider text-ivory-200/90">Wishlist</p>
               </Link>
               <Link
                 to="/cart"
-                className="rounded-sm border border-gold-400/35 bg-ivory-100/10 px-3.5 py-3 text-center backdrop-blur-xs transition-colors hover:border-gold-300 hover:bg-ivory-100/15"
+                className="rounded-sm border border-gold-400/35 bg-ivory-100/10 px-3.5 py-3 text-center backdrop-blur-sm transition-colors hover:border-gold-300 hover:bg-ivory-100/15"
               >
                 <p className="font-heading text-xl font-bold tabular-nums text-gold-300 sm:text-2xl">
                   {count}
                 </p>
-                <p className="text-[0.65rem] font-medium uppercase tracking-wider text-ivory-200/85">In Bag</p>
+                <p className="text-[0.65rem] font-medium uppercase tracking-wider text-ivory-200/90">In Bag</p>
               </Link>
             </div>
           </div>
@@ -508,24 +501,52 @@ export function AccountPage() {
 
 function AuthPanel() {
   const { count, wishlist } = useStore();
+  const navigate = useNavigate();
+  const goBack = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx;
+    if (typeof idx === 'number' && idx > 0) navigate(-1);
+    else navigate('/');
+  };
+
   return (
-    <div className="animate-fade-in bg-cream-200/50 py-8 sm:py-12">
-      <div className="container-site max-w-4xl">
-        <div className="grid overflow-hidden rounded-lg border border-gold-400/35 bg-white shadow-[0_12px_40px_rgba(49,10,24,0.08)] md:grid-cols-[0.9fr_1.1fr]">
+    <div className="min-h-screen animate-fade-in bg-cream-200/50 pb-8 lg:py-12">
+      {/* Mobile full-screen Sign-In top bar */}
+      <div className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
+        <button
+          type="button"
+          onClick={goBack}
+          aria-label="Go back"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-800"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back
+        </button>
+        <span className="text-xs font-semibold text-emerald-700">100% Secure Sign In</span>
+      </div>
+
+      <div className="container-site max-w-4xl pt-4 lg:pt-0">
+        <div className="grid overflow-hidden rounded-xl border border-gold-400/35 bg-white shadow-[0_12px_40px_rgba(49,10,24,0.08)] md:grid-cols-[0.9fr_1.1fr]">
           {/* Left Brand & Value Panel */}
           <div className="flex flex-col justify-between bg-indigo-900 p-6 text-ivory-100 sm:p-9">
             <div>
-              <p className="text-[0.68rem] font-semibold uppercase tracking-widest2 text-gold-300">
-                SHREEJI Account
-              </p>
-              <h1 className="mt-2 font-heading text-2xl font-bold leading-snug text-ivory-100 sm:text-3xl">
+              <Link
+                to="/"
+                className="mb-4 inline-flex rounded-lg bg-white px-3 py-1.5 shadow-sm"
+                aria-label="SHREEJI Home"
+              >
+                <img
+                  src="/Shreeji_Divine_Craft_Logo.png"
+                  alt="SHREEJI — Divine Craft, Timeless Grace"
+                  className="h-9 w-auto object-contain"
+                />
+              </Link>
+              <h1 className="mt-1 font-heading text-2xl font-bold leading-snug text-ivory-100 sm:text-3xl">
                 Bhakti in every thread.
               </h1>
-              <p className="mt-3 text-xs leading-relaxed text-ivory-200/80 sm:text-sm">
+              <p className="mt-2.5 text-xs leading-relaxed text-ivory-200/80 sm:text-sm">
                 Sign in to manage your orders, download GST invoices, and speed through checkout.
               </p>
 
-              <ul className="mt-6 hidden space-y-3 border-t border-ivory-200/15 pt-6 text-xs text-ivory-200/85 md:block">
+              <ul className="mt-6 hidden space-y-3 border-t border-ivory-200/15 pt-6 text-xs text-ivory-200/90 md:block">
                 <li className="flex items-center gap-2.5">
                   <Truck className="h-4 w-4 shrink-0 text-gold-300" aria-hidden="true" />
                   Live 8-step order &amp; dispatch tracking
@@ -810,7 +831,7 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
             type="button"
             onClick={signInWithGoogle}
             disabled={oauthBusy || busy}
-            className="flex min-h-[46px] w-full items-center justify-center gap-2.5 border border-indigo-700/25 bg-white px-4 text-sm font-medium text-indigo-900 shadow-xs transition-colors hover:border-gold-400 hover:bg-cream-200/40 disabled:opacity-60"
+            className="flex min-h-[46px] w-full items-center justify-center gap-2.5 border border-indigo-700/25 bg-white px-4 text-sm font-medium text-indigo-900 shadow-sm transition-colors hover:border-gold-400 hover:bg-cream-200/40 disabled:opacity-60"
           >
             <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
               <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z" />
