@@ -1,9 +1,10 @@
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
-import { Home, LayoutGrid, ShoppingBag, User, ArrowLeft } from 'lucide-react';
+import { Home, LayoutGrid, ShoppingBag, User, ArrowLeft, Lock } from 'lucide-react';
 import Logo, { SocialIcons } from '@/components/Logo';
 import Header from '@/components/Header';
 import CartDrawer from '@/components/CartDrawer';
 import { useStore } from '@/lib/store-context';
+import { useAuth } from '@/lib/auth';
 import { usePaymentSettings, useSiteSettings } from '@/lib/settings';
 
 const FOOTER_INFO_LINKS = [
@@ -245,13 +246,45 @@ function SubpageBackBar() {
   );
 }
 
-const FULLSCREEN_MOBILE_PREFIXES = ['/account', '/checkout', '/pay/', '/order-confirmation', '/cart', '/track-order', '/invoice/'];
-const HIDE_BOTTOM_BAR_PREFIXES = ['/checkout', '/pay/'];
+function FocusedFlowHeader({ label }: { label: string }) {
+  const navigate = useNavigate();
+  const goBack = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx;
+    if (typeof idx === 'number' && idx > 0) navigate(-1);
+    else navigate('/');
+  };
+
+  return (
+    <header className="sticky top-0 z-50 border-b border-gold-400/25 bg-indigo-900 text-ivory-100 shadow-sm">
+      <div className="container-site flex h-14 items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={goBack}
+          className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-ivory-200/90 transition-colors hover:text-gold-300"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back
+        </button>
+        <Logo variant="light" className="max-w-[115px] sm:max-w-[130px]" />
+        <span className="inline-flex items-center gap-1 text-[0.68rem] font-semibold uppercase tracking-wider text-gold-300">
+          <Lock className="h-3.5 w-3.5 text-green-400" aria-hidden="true" />
+          <span className="hidden sm:inline">{label}</span>
+          <span className="sm:hidden">Secure</span>
+        </span>
+      </div>
+    </header>
+  );
+}
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
-  const isFullscreenMobile = FULLSCREEN_MOBILE_PREFIXES.some((prefix) => location.pathname.startsWith(prefix));
-  const hideBottomBar = HIDE_BOTTOM_BAR_PREFIXES.some((prefix) => location.pathname.startsWith(prefix));
+  const { user } = useAuth();
+  const path = location.pathname;
+
+  // Focused full-screen flows (Amazon / Flipkart pattern):
+  // Checkout, Payment Gateway, and Printable Invoice are distraction-free on both mobile & desktop.
+  const isCheckoutOrPay = path.startsWith('/checkout') || path.startsWith('/pay/');
+  const isInvoice = path.startsWith('/invoice/');
+  const isGuestAuthMobile = path === '/account' && !user;
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden">
@@ -261,15 +294,25 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       >
         Skip to content
       </a>
-      <div className={isFullscreenMobile ? 'hidden lg:block' : undefined}>
-        <Header />
-      </div>
-      <main id="main-content" className="flex-1 pb-16 md:pb-0">
-        <SubpageBackBar />
+
+      {isCheckoutOrPay ? (
+        <FocusedFlowHeader label={path.startsWith('/pay/') ? 'Secure Payment' : 'Secure Checkout'} />
+      ) : isInvoice ? null : (
+        <div className={isGuestAuthMobile ? 'hidden lg:block' : undefined}>
+          <Header />
+        </div>
+      )}
+
+      <main
+        id="main-content"
+        className={`flex-1 ${isCheckoutOrPay || isInvoice || isGuestAuthMobile ? '' : 'pb-16 md:pb-0'}`}
+      >
+        {!isCheckoutOrPay && !isInvoice && <SubpageBackBar />}
         {children}
       </main>
-      <Footer />
-      {!hideBottomBar && <MobileBottomBar />}
+
+      {!isCheckoutOrPay && !isInvoice && <Footer />}
+      {!isCheckoutOrPay && !isInvoice && !isGuestAuthMobile && <MobileBottomBar />}
       <CartDrawer />
     </div>
   );

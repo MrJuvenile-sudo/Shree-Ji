@@ -527,7 +527,7 @@ export default function ProductDetailPage() {
 
       {/* Sticky mobile buy bar */}
       {state !== 'out_of_stock' && (
-        <div className="fixed inset-x-0 bottom-[56px] z-40 border-t border-gold-400/40 bg-ivory-100/95 px-4 py-3 backdrop-blur lg:hidden">
+        <div className="fixed inset-x-0 bottom-[58px] z-40 border-t border-gold-400/40 bg-white/98 px-4 py-3 shadow-[0_-4px_16px_rgba(49,10,24,0.08)] backdrop-blur md:bottom-0 lg:hidden">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="truncate font-heading text-base text-indigo-800">{product.name}</p>

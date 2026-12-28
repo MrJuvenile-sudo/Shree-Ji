@@ -439,16 +439,40 @@ export default function Header() {
           </div>
         </div>
 
-        {/* Mobile full-width search bar */}
-        <div className="container-site pb-2.5 lg:hidden">
+        {/* Mobile full-width search bar + Amazon/Flipkart quick category strip */}
+        <div className="container-site space-y-2 pb-2.5 lg:hidden">
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="flex min-h-[40px] w-full items-center gap-2.5 rounded-md border border-indigo-700/20 bg-white px-3.5 text-left text-xs text-indigo-500 shadow-xs transition-colors hover:border-gold-400"
+            className="flex min-h-[40px] w-full items-center gap-2.5 rounded-lg border border-indigo-700/20 bg-white px-3.5 text-left text-xs text-indigo-500 shadow-xs transition-colors hover:border-gold-400"
           >
             <Search className="h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />
             <span className="truncate">Search T-Shirts, Hoodies, Vrindavan collection…</span>
           </button>
+          {(location.pathname === '/' || location.pathname.startsWith('/shop') || location.pathname.startsWith('/collections')) && (
+            <nav className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pt-0.5" aria-label="Quick categories">
+              {[
+                { label: 'All', to: '/shop' },
+                ...SHOP_LINKS.slice(1),
+                { label: 'Vrindavan', to: '/collections/vrindavan' },
+              ].map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.to === '/shop'}
+                  className={({ isActive }) =>
+                    `shrink-0 rounded-full border px-3 py-1 text-[0.7rem] font-semibold transition-colors ${
+                      isActive
+                        ? 'border-indigo-800 bg-indigo-800 text-ivory-100'
+                        : 'border-indigo-700/15 bg-cream-200/70 text-indigo-800'
+                    }`
+                  }
+                >
+                  {item.label}
+                </NavLink>
+              ))}
+            </nav>
+          )}
         </div>
       </header>
 
