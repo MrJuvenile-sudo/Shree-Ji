@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth';
 import { usePaymentSettings } from '@/lib/settings';
 import { buildGeneralWhatsAppMessage, buildWhatsAppChatUrl } from '@/lib/whatsapp';
 import { supabase } from '@/lib/supabase';
+import { signInWithGoogleUniversal } from '@/lib/capacitor';
 import { fetchProducts, type Product } from '@/lib/products';
 import { DbProductCard, ProductGridSkeleton, CarouselSkeleton } from '@/components/CatalogUI';
 import QuickViewModal from '@/components/QuickViewModalDb';
@@ -651,11 +652,7 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
     setInfoMsg(null);
     setOauthBusy(true);
     try {
-      const { error: oauthError } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: `${window.location.origin}/account` },
-      });
-      if (oauthError) throw oauthError;
+      await signInWithGoogleUniversal();
     } catch (err) {
       setError(
         err instanceof Error && err.message

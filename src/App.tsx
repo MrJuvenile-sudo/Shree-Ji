@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
+import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { initCapacitorListeners } from '@/lib/capacitor';
 import Layout from '@/components/Layout';
 import HomePage from '@/pages/HomePage';
 import {
@@ -144,6 +145,12 @@ function StoreRoutes() {
 }
 
 export default function App() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    return initCapacitorListeners((path) => navigate(path));
+  }, [navigate]);
+
   return (
     <>
       <ScrollToTop />

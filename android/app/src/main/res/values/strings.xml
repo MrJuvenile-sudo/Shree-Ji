@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SHREEJI</string>
+    <string name="title_activity_main">SHREEJI</string>
+    <string name="package_name">com.shreeji.store</string>
+    <string name="custom_url_scheme">com.shreeji.store</string>
+</resources>
