@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Search, Heart, ShoppingBag, User, Menu, X, ChevronDown, ChevronRight, ArrowUpRight, ArrowLeft, TrendingUp, Package, Truck, Sparkles, Home } from 'lucide-react';
 import Logo, { SocialIcons } from '@/components/Logo';
@@ -6,7 +6,8 @@ import { IMAGES } from '@/data/images';
 import SearchOverlay from '@/components/SearchOverlay';
 import { useStore } from '@/lib/store-context';
 import { useAuth } from '@/lib/auth';
-import { fetchCategories, fetchProducts, fetchVrindavanMenu, productImageUrl, type Category, type Product, type VrindavanMenuItem } from '@/lib/products';
+import { effectivePrice, fetchCategories, fetchProducts, fetchVrindavanMenu, productImageUrl, type Category, type Product, type VrindavanMenuItem } from '@/lib/products';
+import { scoreProductMatch, searchQuickLinks, suggestProductsWhenEmpty } from '@/lib/search';
 import { useSiteSettings } from '@/lib/settings';
 
 const SHOP_LINKS = [
@@ -79,12 +80,15 @@ function getSubpageTitle(pathname: string): string {
 export default function Header() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [headerQuery, setHeaderQuery] = useState('');
+  const [desktopSearchFocused, setDesktopSearchFocused] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileShopOpen, setMobileShopOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [menuProducts, setMenuProducts] = useState<Product[]>([]);
+  const [searchCatalog, setSearchCatalog] = useState<Product[]>([]);
   const [menuCategories, setMenuCategories] = useState<Category[]>([]);
+  const desktopSearchRef = useRef<HTMLDivElement | null>(null);
   const settings = useSiteSettings();
   const location = useLocation();
   const navigate = useNavigate();
@@ -98,12 +102,18 @@ export default function Header() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchProducts({ limit: 3 })
+    fetchProducts({ limit: 120 })
       .then((all) => {
-        if (!cancelled) setMenuProducts(all.slice(0, 3));
+        if (!cancelled) {
+          setSearchCatalog(all);
+          setMenuProducts(all.slice(0, 3));
+        }
       })
       .catch(() => {
-        if (!cancelled) setMenuProducts([]);
+        if (!cancelled) {
+          setSearchCatalog([]);
+          setMenuProducts([]);
+        }
       });
     return () => {
       cancelled = true;
@@ -134,7 +144,40 @@ export default function Header() {
   useEffect(() => {
     setMobileMenuOpen(false);
     setOpenMenu(null);
-  }, [location.pathname]);
+    setDesktopSearchFocused(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!desktopSearchFocused) return;
+    const onOutside = (e: MouseEvent) => {
+      if (desktopSearchRef.current && !desktopSearchRef.current.contains(e.target as Node)) {
+        setDesktopSearchFocused(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [desktopSearchFocused]);
+
+  const trimmedHeaderQuery = headerQuery.trim();
+  const desktopResults = useMemo(() => {
+    if (!trimmedHeaderQuery) {
+      return {
+        products: [] as Product[],
+        suggestions: searchCatalog.slice(0, 4),
+        links: searchQuickLinks('', 5),
+      };
+    }
+    const ranked = searchCatalog
+      .map((p) => ({ p, score: scoreProductMatch(p, trimmedHeaderQuery) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((x) => x.p);
+    return {
+      products: ranked.slice(0, 6),
+      suggestions: ranked.length === 0 ? suggestProductsWhenEmpty(searchCatalog, trimmedHeaderQuery, 4) : [],
+      links: searchQuickLinks(trimmedHeaderQuery, 4),
+    };
+  }, [searchCatalog, trimmedHeaderQuery]);
 
   useEffect(() => {
     const onOpenSearch = () => setSearchOpen(true);
@@ -180,7 +223,8 @@ export default function Header() {
   const dropdownPanel = 'grid max-h-[75vh] overflow-y-auto border border-gold-400/30 bg-ivory-100 shadow-[0_20px_50px_rgba(23,38,75,0.16)] md:grid-cols-[1.1fr_0.9fr_1fr]';
 
   const isHome = location.pathname === '/';
-  const showMobileBrowseStrip = isHome || location.pathname.startsWith('/shop') || location.pathname.startsWith('/collections') || location.pathname === '/search';
+  const showQuickCategoryStrip =
+    isHome || location.pathname.startsWith('/shop') || location.pathname.startsWith('/collections');
   const subpageTitle = getSubpageTitle(location.pathname);
   const goBack = () => {
     const idx = (window.history.state as { idx?: number } | null)?.idx;
@@ -261,33 +305,148 @@ export default function Header() {
             <Logo className="max-w-[135px]" />
           </div>
 
-          {/* Desktop center inline Search Bar */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const q = headerQuery.trim();
-              if (q) navigate(`/search?q=${encodeURIComponent(q)}`);
-              else setSearchOpen(true);
-            }}
-            className="hidden max-w-2xl flex-1 items-center overflow-hidden rounded-md border border-indigo-700/25 bg-white shadow-sm focus-within:border-gold-500 focus-within:ring-1 focus-within:ring-gold-400 lg:flex"
-            role="search"
-          >
-            <input
-              type="search"
-              value={headerQuery}
-              onChange={(e) => setHeaderQuery(e.target.value)}
-              placeholder="Search SHREEJI for T-Shirts, Oversized, Hoodies, Bags…"
-              aria-label="Search products"
-              className="h-10 w-full bg-transparent px-4 text-sm text-indigo-900 placeholder:text-indigo-400 focus:outline-none"
-            />
-            <button
-              type="submit"
-              aria-label="Search"
-              className="flex h-10 shrink-0 items-center justify-center bg-gold-400 px-4 text-indigo-900 transition-colors hover:bg-gold-300"
+          {/* Desktop center inline Search Bar with instant 1-letter live suggestions */}
+          <div ref={desktopSearchRef} className="relative hidden max-w-2xl flex-1 lg:block">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const q = headerQuery.trim();
+                setDesktopSearchFocused(false);
+                if (q) navigate(`/search?q=${encodeURIComponent(q)}`);
+                else setSearchOpen(true);
+              }}
+              className="flex items-center overflow-hidden rounded-md border border-indigo-700/25 bg-white shadow-sm focus-within:border-gold-500 focus-within:ring-1 focus-within:ring-gold-400"
+              role="search"
             >
-              <Search className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </form>
+              <input
+                type="search"
+                value={headerQuery}
+                onFocus={() => setDesktopSearchFocused(true)}
+                onChange={(e) => {
+                  setHeaderQuery(e.target.value);
+                  setDesktopSearchFocused(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setDesktopSearchFocused(false);
+                }}
+                placeholder="Search SHREEJI for T-Shirts, Radha, Hoodies, Bags, Track Order…"
+                aria-label="Search products and pages"
+                aria-expanded={desktopSearchFocused}
+                className="h-10 w-full bg-transparent px-4 text-sm text-indigo-900 placeholder:text-indigo-400 focus:outline-none"
+              />
+              {headerQuery && (
+                <button
+                  type="button"
+                  onClick={() => setHeaderQuery('')}
+                  aria-label="Clear search"
+                  className="px-2 text-xs font-medium text-indigo-400 hover:text-indigo-800"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="submit"
+                aria-label="Search"
+                className="flex h-10 shrink-0 items-center justify-center bg-gold-400 px-4 text-indigo-900 transition-colors hover:bg-gold-300"
+              >
+                <Search className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </form>
+
+            {desktopSearchFocused && (
+              <div className="absolute inset-x-0 top-full z-70 mt-1.5 max-h-[70vh] overflow-y-auto rounded-lg border border-gold-400/35 bg-white p-3 shadow-xl">
+                {desktopResults.links.length > 0 && (
+                  <div className="pb-2.5">
+                    <p className="px-2 text-[0.65rem] font-bold uppercase tracking-wider text-indigo-500">
+                      {trimmedHeaderQuery ? 'Matching Categories & Pages' : 'Quick Links'}
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5 px-2">
+                      {desktopResults.links.map((link) => (
+                        <Link
+                          key={link.to}
+                          to={link.to}
+                          onClick={() => setDesktopSearchFocused(false)}
+                          className="inline-flex items-center gap-1 rounded-full border border-indigo-700/15 bg-slate-50 px-3 py-1 text-xs font-semibold text-indigo-900 transition-colors hover:border-gold-400 hover:bg-cream-200/60"
+                        >
+                          {link.label}
+                          <ArrowUpRight className="h-3 w-3 text-indigo-400" aria-hidden="true" />
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {trimmedHeaderQuery && desktopResults.products.length > 0 && (
+                  <div className="border-t border-slate-100 pt-2.5">
+                    <p className="px-2 text-[0.65rem] font-bold uppercase tracking-wider text-indigo-500">
+                      Products
+                    </p>
+                    <ul className="mt-1 divide-y divide-slate-100">
+                      {desktopResults.products.map((p) => (
+                        <li key={p.id}>
+                          <Link
+                            to={`/products/${p.slug}`}
+                            onClick={() => setDesktopSearchFocused(false)}
+                            className="flex items-center gap-3 rounded-md px-2 py-2 transition-colors hover:bg-slate-50"
+                          >
+                            <img
+                              src={productImageUrl(p.image_url)}
+                              alt=""
+                              className="h-11 w-9 shrink-0 rounded object-cover"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-semibold text-indigo-900">{p.name}</p>
+                              <p className="truncate text-xs text-indigo-500">
+                                {p.categories?.label ? `${p.categories.label} · ` : ''}{p.colour}
+                              </p>
+                            </div>
+                            <span className="shrink-0 text-xs font-bold tabular-nums text-indigo-900">
+                              ₹{effectivePrice(p).toLocaleString('en-IN')}
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDesktopSearchFocused(false);
+                        navigate(`/search?q=${encodeURIComponent(trimmedHeaderQuery)}`);
+                      }}
+                      className="mt-2 w-full rounded-md bg-slate-50 px-3 py-2 text-center text-xs font-semibold text-indigo-800 hover:bg-cream-200/70"
+                    >
+                      View all results for “{trimmedHeaderQuery}” →
+                    </button>
+                  </div>
+                )}
+
+                {(!trimmedHeaderQuery || desktopResults.products.length === 0) && desktopResults.suggestions.length > 0 && (
+                  <div className="border-t border-slate-100 pt-2.5">
+                    <p className="px-2 text-[0.65rem] font-bold uppercase tracking-wider text-indigo-500">
+                      {trimmedHeaderQuery ? `No exact match for “${trimmedHeaderQuery}” — Suggested Picks` : 'Suggested Pieces'}
+                    </p>
+                    <ul className="mt-1 grid grid-cols-2 gap-1.5 px-1">
+                      {desktopResults.suggestions.map((p) => (
+                        <li key={p.id}>
+                          <Link
+                            to={`/products/${p.slug}`}
+                            onClick={() => setDesktopSearchFocused(false)}
+                            className="flex items-center gap-2.5 rounded-md p-2 transition-colors hover:bg-slate-50"
+                          >
+                            <img src={productImageUrl(p.image_url)} alt="" className="h-10 w-8 shrink-0 rounded object-cover" />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-semibold text-indigo-900">{p.name}</p>
+                              <p className="text-[0.68rem] text-indigo-500">₹{effectivePrice(p).toLocaleString('en-IN')}</p>
+                            </div>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Right Utility Actions */}
           <div className="flex items-center gap-1 lg:gap-4">
@@ -467,7 +626,6 @@ export default function Header() {
                   aria-expanded={openMenu === 'shop'}
                   className="inline-flex h-10 items-center gap-1 text-ivory-100 transition-colors hover:text-gold-300"
                 >
-                  <Menu className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Shop All</span>
                   <ChevronDown className={`h-3 w-3 transition-transform ${openMenu === 'shop' ? 'rotate-180' : ''}`} aria-hidden="true" />
                 </button>
@@ -538,18 +696,20 @@ export default function Header() {
           </div>
         </div>
 
-        {/* Mobile full-width search bar + Amazon/Flipkart quick category strip (Home & Shop browsing only) */}
-        {showMobileBrowseStrip && (
+        {/* Mobile full-width search bar on Home + Quick Category Strip on Home/Shop */}
+        {(isHome || showQuickCategoryStrip) && (
           <div className="container-site space-y-2 pb-2.5 lg:hidden">
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              className="flex min-h-[40px] w-full items-center gap-2.5 rounded-lg border border-indigo-700/20 bg-white px-3.5 text-left text-xs text-indigo-500 shadow-sm transition-colors hover:border-gold-400"
-            >
-              <Search className="h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />
-              <span className="truncate">Search T-Shirts, Hoodies, Vrindavan collection…</span>
-            </button>
-            {(isHome || location.pathname.startsWith('/shop') || location.pathname.startsWith('/collections')) && (
+            {isHome && (
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                className="flex min-h-[40px] w-full items-center gap-2.5 rounded-lg border border-indigo-700/20 bg-white px-3.5 text-left text-xs text-indigo-500 shadow-sm transition-colors hover:border-gold-400"
+              >
+                <Search className="h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />
+                <span className="truncate">Search T-Shirts, Hoodies, Vrindavan collection…</span>
+              </button>
+            )}
+            {showQuickCategoryStrip && (
               <nav className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pt-0.5" aria-label="Quick categories">
                 {[
                   { label: 'All', to: '/shop' },

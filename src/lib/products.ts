@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { createMediaUrl } from '@/lib/content';
+import { scoreProductMatch } from '@/lib/search';
 
 export interface Category {
   id: string;
@@ -164,10 +165,6 @@ export async function fetchProducts(filters: ProductFilters = {}): Promise<Produ
   }
   if (filters.audience) query = query.eq('audience', filters.audience);
   if (filters.vrindavan) query = query.eq('vrindavan_collection', true);
-  if (filters.search) {
-    const safe = filters.search.replace(/[%,()]/g, ' ').trim();
-    if (safe) query = query.ilike('search_text', `%${safe}%`);
-  }
   if (filters.minPrice != null) query = query.gte('price', filters.minPrice);
   if (filters.maxPrice != null) query = query.lte('price', filters.maxPrice);
 
@@ -185,16 +182,29 @@ export async function fetchProducts(filters: ProductFilters = {}): Promise<Produ
       query = query.order('created_at', { ascending: true });
   }
 
-  if (filters.limit) query = query.limit(filters.limit);
+  if (filters.limit && !filters.search) query = query.limit(filters.limit);
 
   const { data, error } = await query;
   if (error) throw new Error(`Could not load products: ${error.message}`);
 
   let products: Product[] = data ?? [];
+  if (filters.search?.trim()) {
+    const q = filters.search.trim();
+    const ranked = products
+      .map((p) => ({ p, score: scoreProductMatch(p, q) }))
+      .filter((entry) => entry.score > 0);
+    if (!filters.sort || filters.sort === 'featured') {
+      ranked.sort((a, b) => b.score - a.score);
+    }
+    products = ranked.map((entry) => entry.p);
+  }
   if (filters.inStockOnly) {
     products = products.filter((p) =>
       (p.product_variants ?? []).some((v) => v.stock > 0)
     );
+  }
+  if (filters.limit && filters.search) {
+    products = products.slice(0, filters.limit);
   }
   return products;
 }

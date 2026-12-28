@@ -216,36 +216,6 @@ function Footer() {
   );
 }
 
-function SubpageBackBar() {
-  const location = useLocation();
-  const navigate = useNavigate();
-
-  if (location.pathname === '/') return null;
-
-  const goBack = () => {
-    const idx = (window.history.state as { idx?: number } | null)?.idx;
-    if (typeof idx === 'number' && idx > 0) {
-      navigate(-1);
-    } else {
-      navigate('/');
-    }
-  };
-
-  return (
-    <div className="hidden border-b border-gold-400/20 bg-ivory-100 lg:block">
-      <div className="container-site flex h-10 items-center">
-        <button
-          type="button"
-          onClick={goBack}
-          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-medium text-indigo-700 transition-colors hover:text-gold-600"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Back
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function FocusedFlowHeader({ label }: { label: string }) {
   const navigate = useNavigate();
   const goBack = () => {
@@ -320,7 +290,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         id="main-content"
         className={`flex-1 ${isCheckoutOrPay || isInvoice || isGuestAuthMobile ? '' : 'pb-16 md:pb-0'}`}
       >
-        {!isCheckoutOrPay && !isInvoice && <SubpageBackBar />}
         {children}
       </main>
 
