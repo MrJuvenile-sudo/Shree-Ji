@@ -5,6 +5,8 @@ import { supabase } from '@/lib/supabase';
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
   signOut: () => Promise<void>;
 }
 
@@ -19,6 +21,7 @@ function isSameUser(a: User | null, b: User | null): boolean {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -32,8 +35,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      } else if (event === 'SIGNED_OUT') {
+        setIsPasswordRecovery(false);
+      }
       const next = session?.user ?? null;
       // Avoid replacing the User object reference on background token refreshes
       // when switching back to the tab, which would otherwise re-trigger page effects.
@@ -47,11 +55,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const clearPasswordRecovery = useCallback(() => {
+    setIsPasswordRecovery(false);
+  }, []);
+
   const signOut = useCallback(async () => {
+    setIsPasswordRecovery(false);
     await supabase.auth.signOut();
   }, []);
 
-  const value = useMemo(() => ({ user, loading, signOut }), [user, loading, signOut]);
+  const value = useMemo(
+    () => ({ user, loading, isPasswordRecovery, clearPasswordRecovery, signOut }),
+    [user, loading, isPasswordRecovery, clearPasswordRecovery, signOut]
+  );
 
   return (
     <AuthContext.Provider value={value}>

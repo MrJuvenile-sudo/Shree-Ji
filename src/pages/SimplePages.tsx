@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Heart, ShoppingBag, Package, MapPin, MessageCircle, ShieldCheck, ChevronRight, Truck, LogOut, User, Printer, Eye, EyeOff, Mail, KeyRound, ArrowLeft } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Heart, ShoppingBag, Package, MapPin, MessageCircle, ShieldCheck, ChevronRight, Truck, LogOut, User, Printer, Eye, EyeOff, Mail, KeyRound, ArrowLeft, Check } from 'lucide-react';
 import { useStore } from '@/lib/store-context';
 import { useAuth } from '@/lib/auth';
 import { usePaymentSettings } from '@/lib/settings';
@@ -147,12 +147,28 @@ const STATUS_LABELS: Record<string, string> = {
 const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
 export function AccountPage() {
-  const { user, loading: authLoading, signOut } = useAuth();
+  const { user, loading: authLoading, isPasswordRecovery, clearPasswordRecovery, signOut } = useAuth();
   const { count, wishlist } = useStore();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const paymentSettings = usePaymentSettings();
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
   const [ordersError, setOrdersError] = useState(false);
   const [savedDraftAddress] = useState<SavedDraftAddress | null>(() => loadSavedAddress());
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [recoveryDone, setRecoveryDone] = useState<string | null>(null);
+
+  const nextParam = searchParams.get('next');
+  const safeNext = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : null;
+
+  useEffect(() => {
+    if (user && !isPasswordRecovery && safeNext) {
+      navigate(safeNext, { replace: true });
+    }
+  }, [user, isPasswordRecovery, safeNext, navigate]);
 
   useEffect(() => {
     if (!user) return;
@@ -207,6 +223,75 @@ export function AccountPage() {
 
   if (!user) {
     return <AuthPanel />;
+  }
+
+  if (isPasswordRecovery) {
+    const saveNewPassword = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setRecoveryError(null);
+      if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9!@#$%^&*(),.?":{}|<>]/.test(newPassword)) {
+        setRecoveryError('Password must be 8+ characters with letters and at least 1 number or symbol.');
+        return;
+      }
+      if (newPassword !== confirmNewPassword) {
+        setRecoveryError('Passwords do not match.');
+        return;
+      }
+      setRecoveryBusy(true);
+      const { error: updErr } = await supabase.auth.updateUser({ password: newPassword });
+      setRecoveryBusy(false);
+      if (updErr) {
+        setRecoveryError(updErr.message || 'Could not update password.');
+        return;
+      }
+      setRecoveryDone('Password updated successfully!');
+      window.setTimeout(() => {
+        clearPasswordRecovery();
+      }, 1500);
+    };
+
+    return (
+      <div className="min-h-[70vh] bg-cream-200/50 py-12 animate-fade-in">
+        <div className="container-site max-w-md">
+          <div className="rounded-xl border border-gold-400/35 bg-white p-6 shadow-sm sm:p-8">
+            <KeyRound className="mx-auto h-9 w-9 text-[#64152F]" aria-hidden="true" />
+            <h1 className="mt-3 text-center font-heading text-2xl font-bold text-indigo-900">Set New Password</h1>
+            <p className="mt-1 text-center text-xs text-indigo-500">
+              Choose a strong new password for {user.email}
+            </p>
+            <form onSubmit={saveNewPassword} className="mt-6 space-y-4">
+              <div>
+                <label htmlFor="recovery-pass" className="mb-1 block text-xs font-medium text-indigo-700">New password</label>
+                <input
+                  id="recovery-pass"
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="8+ chars, letters & numbers"
+                  className="min-h-[44px] w-full rounded-lg border border-indigo-700/25 px-3 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="recovery-pass-confirm" className="mb-1 block text-xs font-medium text-indigo-700">Confirm new password</label>
+                <input
+                  id="recovery-pass-confirm"
+                  type="password"
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  className="min-h-[44px] w-full rounded-lg border border-indigo-700/25 px-3 text-sm"
+                />
+              </div>
+              {recoveryError && <p className="text-xs font-medium text-rose-600" role="alert">{recoveryError}</p>}
+              {recoveryDone && <p className="text-xs font-medium text-emerald-700" role="status">{recoveryDone}</p>}
+              <button type="submit" disabled={recoveryBusy} className="btn-primary w-full rounded-lg">
+                {recoveryBusy ? 'Updating…' : 'Update Password'}
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const displayName =
@@ -510,7 +595,7 @@ export function AccountPage() {
                 <User className="h-4 w-4 text-gold-600" aria-hidden="true" /> Account &amp; Security
               </p>
               <p className="mt-0.5 text-xs text-indigo-600">
-                Signed in as <span className="font-medium">{user.email}</span> · Guest checkout is also always available.
+                Signed in as <span className="font-medium">{user.email}</span> · Orders, saved addresses &amp; GST invoices sync automatically.
               </p>
             </div>
           </div>
@@ -619,8 +704,11 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
   const [mode, setMode] = useState<'signin' | 'signup' | 'otp' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [busy, setBusy] = useState(false);
   const [oauthBusy, setOauthBusy] = useState(false);
   const [googleEnabled, setGoogleEnabled] = useState(false);
@@ -628,6 +716,19 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
   const [error, setError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+
+  const hasMinLen = password.length >= 8;
+  const hasLetter = /[A-Za-z]/.test(password);
+  const hasNumOrSym = /[0-9!@#$%^&*(),.?":{}|<>_\-+=]/.test(password);
+
+  const mapAuthError = (raw: string): string => {
+    const lower = raw.toLowerCase();
+    if (lower.includes('invalid login credentials')) return 'Incorrect email or password. Double-check or use Forgot password?';
+    if (lower.includes('user already registered')) return 'An account with this email already exists. Switch to Sign In above.';
+    if (lower.includes('rate limit') || lower.includes('too many')) return 'Too many attempts. Please wait a minute before trying again.';
+    if (lower.includes('signup_disabled') || lower.includes('signups not allowed')) return 'Email signup is temporarily disabled. Please contact store admin.';
+    return raw;
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -726,34 +827,64 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
       return;
     }
 
-    if (mode === 'signup' && fullName.trim().length < 2) {
-      setError('Enter your full name.');
-      return;
-    }
-    if (password.length < 6) {
+    if (mode === 'signup') {
+      if (fullName.trim().length < 2 || !/[A-Za-z]/.test(fullName)) {
+        setError('Enter your full name (at least 2 letters).');
+        return;
+      }
+      if (!/^[6-9][0-9]{9}$/.test(phone.trim())) {
+        setError('Enter a valid 10-digit Indian mobile number.');
+        return;
+      }
+      if (!hasMinLen || !hasLetter || !hasNumOrSym) {
+        setError('Password must be at least 8 characters and include letters plus at least 1 number or symbol.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Password and Confirm Password do not match.');
+        return;
+      }
+      if (!acceptedTerms) {
+        setError('Please accept the Terms of Use & Privacy Policy to create your account.');
+        return;
+      }
+    } else if (password.length < 6) {
       setError('Password must be at least 6 characters.');
       return;
     }
 
+    const normalizedEmail = email.trim().toLowerCase();
     setBusy(true);
     try {
       if (mode === 'signup') {
         const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
+          email: normalizedEmail,
           password,
           options: {
-            data: { full_name: fullName.trim() },
+            data: {
+              full_name: fullName.trim(),
+              phone: phone.trim(),
+            },
             emailRedirectTo: `${window.location.origin}/account`,
           },
         });
         if (signUpError) throw signUpError;
-        // If auto-confirm is enabled, session is active immediately and AccountPage renders the signed-in dashboard.
-        if (!signUpData.session) {
+        // Detect silent existing account when Supabase hides duplicates
+        if (signUpData.user && Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {
+          throw new Error('An account with this email already exists. Please sign in instead.');
+        }
+        // Persist profile display_name & phone if session is active immediately
+        if (signUpData.session?.user) {
+          await supabase
+            .from('profiles')
+            .update({ display_name: fullName.trim(), phone: phone.trim() })
+            .eq('id', signUpData.session.user.id);
+        } else {
           setDone(true);
         }
       } else {
         const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
+          email: normalizedEmail,
           password,
         });
         if (signInError) {
@@ -765,11 +896,8 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
         }
       }
     } catch (err) {
-      setError(
-        err instanceof Error && err.message
-          ? err.message
-          : 'Could not complete sign-in. Please try again.'
-      );
+      const msg = err instanceof Error && err.message ? mapAuthError(err.message) : 'Could not complete sign-in. Please try again.';
+      setError(msg);
     } finally {
       setBusy(false);
     }
@@ -878,19 +1006,37 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
       {/* Email / Password / Magic Link Form */}
       <form onSubmit={submit} className="space-y-4" noValidate>
         {mode === 'signup' && (
-          <div>
-            <label htmlFor="auth-name" className="mb-1 block text-xs font-medium text-indigo-700">
-              Full name
-            </label>
-            <input
-              id="auth-name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              autoComplete="name"
-              placeholder="Your full name"
-              className="min-h-[46px] w-full border border-indigo-700/25 bg-white px-3 text-sm text-indigo-900 placeholder:text-indigo-400/70 focus:border-gold-400 focus:outline-none"
-            />
-          </div>
+          <>
+            <div>
+              <label htmlFor="auth-name" className="mb-1 block text-xs font-medium text-indigo-700">
+                Full name *
+              </label>
+              <input
+                id="auth-name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                autoComplete="name"
+                placeholder="Your full name"
+                className="min-h-[46px] w-full rounded-lg border border-indigo-700/25 bg-white px-3 text-sm text-indigo-900 placeholder:text-indigo-400/70 focus:border-gold-400 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="auth-phone" className="mb-1 block text-xs font-medium text-indigo-700">
+                Mobile number (+91) *
+              </label>
+              <input
+                id="auth-phone"
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 10))}
+                autoComplete="tel-national"
+                placeholder="10-digit mobile number"
+                className="min-h-[46px] w-full rounded-lg border border-indigo-700/25 bg-white px-3 text-sm text-indigo-900 placeholder:text-indigo-400/70 focus:border-gold-400 focus:outline-none"
+              />
+            </div>
+          </>
         )}
 
         <div>
@@ -904,7 +1050,7 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
             placeholder="you@example.com"
-            className="min-h-[46px] w-full border border-indigo-700/25 bg-white px-3 text-sm text-indigo-900 placeholder:text-indigo-400/70 focus:border-gold-400 focus:outline-none"
+            className="min-h-[46px] w-full rounded-lg border border-indigo-700/25 bg-white px-3 text-sm text-indigo-900 placeholder:text-indigo-400/70 focus:border-gold-400 focus:outline-none"
           />
         </div>
 
@@ -935,8 +1081,8 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                placeholder="At least 6 characters"
-                className="min-h-[46px] w-full border border-indigo-700/25 bg-white px-3 pr-11 text-sm text-indigo-900 placeholder:text-indigo-400/70 focus:border-gold-400 focus:outline-none"
+                placeholder={mode === 'signup' ? '8+ chars with letters & numbers' : 'Enter your password'}
+                className="min-h-[46px] w-full rounded-lg border border-indigo-700/25 bg-white px-3 pr-11 text-sm text-indigo-900 placeholder:text-indigo-400/70 focus:border-gold-400 focus:outline-none"
               />
               <button
                 type="button"
@@ -947,7 +1093,53 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
                 {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
               </button>
             </div>
+            {mode === 'signup' && (
+              <div className="mt-2 space-y-1 text-[0.7rem]">
+                <p className={`flex items-center gap-1.5 ${hasMinLen ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                  <Check className="h-3 w-3" aria-hidden="true" /> At least 8 characters
+                </p>
+                <p className={`flex items-center gap-1.5 ${hasLetter ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                  <Check className="h-3 w-3" aria-hidden="true" /> Contains letters (A–Z)
+                </p>
+                <p className={`flex items-center gap-1.5 ${hasNumOrSym ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                  <Check className="h-3 w-3" aria-hidden="true" /> Contains a number or symbol
+                </p>
+              </div>
+            )}
           </div>
+        )}
+
+        {mode === 'signup' && (
+          <>
+            <div>
+              <label htmlFor="auth-confirm-password" className="mb-1 block text-xs font-medium text-indigo-700">
+                Confirm password *
+              </label>
+              <input
+                id="auth-confirm-password"
+                type={showPassword ? 'text' : 'password'}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+                placeholder="Re-enter your password"
+                className="min-h-[46px] w-full rounded-lg border border-indigo-700/25 bg-white px-3 text-sm text-indigo-900 placeholder:text-indigo-400/70 focus:border-gold-400 focus:outline-none"
+              />
+            </div>
+
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                className="mt-0.5 accent-[#64152F]"
+              />
+              <span>
+                I agree to SHREEJI&apos;s{' '}
+                <Link to="/terms" className="font-semibold text-indigo-800 underline">Terms of Use</Link> and{' '}
+                <Link to="/privacy" className="font-semibold text-indigo-800 underline">Privacy Policy</Link>.
+              </span>
+            </label>
+          </>
         )}
 
         {error && (

@@ -3,10 +3,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Lock, AlertCircle, Smartphone, MessageCircle, Banknote, TicketPercent, Check, X, ShieldCheck, ShoppingBag } from 'lucide-react';
 import { AmazonPayLogo, GPayLogo, PaytmLogo, PhonePeLogo, UpiAppsLogo } from '@/components/PaymentAppLogos';
 import { useStore } from '@/lib/store-context';
+import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { usePaymentSettings } from '@/lib/settings';
 import { productImageUrl } from '@/lib/products';
 import { FREE_SHIPPING_THRESHOLD, SHIPPING_FEE } from '@/lib/cart';
+import { AuthForm } from '@/pages/SimplePages';
 
 interface FormState {
   full_name: string;
@@ -80,7 +82,8 @@ function loadCheckoutDraft(): Partial<CheckoutDraft> {
 }
 
 export default function CheckoutPage() {
-  const { cart, totals, clearCart } = useStore();
+  const { user, loading: authLoading } = useAuth();
+  const { cart, count, totals, clearCart } = useStore();
   const navigate = useNavigate();
   const paymentSettings = usePaymentSettings();
   const [initialDraft] = useState(() => loadCheckoutDraft());
@@ -93,6 +96,46 @@ export default function CheckoutPage() {
   const [method, setMethod] = useState<PaymentMethod>(() => initialDraft.method ?? 'upi');
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+
+  // Auto-prefill empty checkout fields from signed-in account profile & latest order address
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    (async () => {
+      const metaName = typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name.trim() : '';
+      const metaPhone = typeof user.user_metadata?.phone === 'string' ? user.user_metadata.phone.trim() : '';
+      const userEmail = user.email ?? '';
+
+      const [profileRes, lastOrderRes] = await Promise.all([
+        supabase.from('profiles').select('display_name, phone').eq('id', user.id).maybeSingle(),
+        supabase
+          .from('orders')
+          .select('full_name, phone, email, line1, line2, city, state, pincode')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      if (cancelled) return;
+
+      const p = profileRes.data as { display_name?: string; phone?: string } | null;
+      const o = lastOrderRes.data as Partial<FormState> | null;
+
+      setForm((prev) => ({
+        full_name: prev.full_name || o?.full_name || p?.display_name || metaName || '',
+        phone: prev.phone || o?.phone || p?.phone || metaPhone || '',
+        email: prev.email || o?.email || userEmail || '',
+        line1: prev.line1 || o?.line1 || '',
+        line2: prev.line2 || o?.line2 || '',
+        city: prev.city || o?.city || '',
+        state: prev.state || o?.state || '',
+        pincode: prev.pincode || o?.pincode || '',
+      }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   useEffect(() => {
     try {
@@ -243,6 +286,16 @@ export default function CheckoutPage() {
     }
   };
 
+  if (authLoading) {
+    return (
+      <div className="min-h-[70vh] bg-slate-50/70 py-14 animate-fade-in" aria-busy="true">
+        <div className="container-site max-w-lg">
+          <div className="h-56 animate-pulse rounded-xl bg-slate-200/70" />
+        </div>
+      </div>
+    );
+  }
+
   if (cart.length === 0 && !submitting) {
     return (
       <div className="min-h-[70vh] bg-slate-50/70 py-14 animate-fade-in">
@@ -254,6 +307,37 @@ export default function CheckoutPage() {
             <h1 className="mt-4 font-heading text-2xl font-bold text-slate-900">Your shopping bag is empty</h1>
             <p className="mt-2 text-sm text-slate-500">Add items to your bag to continue to checkout.</p>
             <Link to="/shop" className="btn-primary mt-6 rounded-lg">Browse the Collection</Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-slate-50/80 py-8 animate-fade-in sm:py-12">
+        <div className="container-site max-w-xl">
+          <div className="mb-5 rounded-xl border border-indigo-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[0.68rem] font-bold uppercase tracking-wider text-[#64152F]">
+                  Step 1 of Checkout · Secure Account Required
+                </p>
+                <h1 className="mt-1 font-heading text-xl font-bold text-slate-900 sm:text-2xl">
+                  Sign in or Create Account to Order
+                </h1>
+                <p className="mt-1 text-xs text-slate-600">
+                  Your bag ({count} item{count === 1 ? '' : 's'}) is saved. Sign in so your order, live tracking &amp; GST invoice attach safely to your account.
+                </p>
+              </div>
+              <Link to="/cart" className="btn-outline min-h-[36px] rounded-lg px-3 text-xs">
+                Back to Bag
+              </Link>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+            <AuthForm />
           </div>
         </div>
       </div>
@@ -333,7 +417,9 @@ export default function CheckoutPage() {
           <section aria-labelledby="contact-heading" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <h2 id="contact-heading" className="font-heading text-lg font-bold text-slate-900">1. Contact Details</h2>
-              <span className="text-[0.7rem] font-medium text-slate-500">Guest checkout enabled</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[0.68rem] font-semibold text-emerald-700">
+                <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Signed in ({user.email})
+              </span>
             </div>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {field('full_name', 'Full name', { autoComplete: 'name', placeholder: 'Your name' })}
