@@ -56,7 +56,11 @@ Deno.serve(async (req) => {
 
     return new Response(JSON.stringify(order), {
       status: 200,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      headers: {
+        ...corsHeaders,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      },
     });
   } catch (err) {
     return new Response(

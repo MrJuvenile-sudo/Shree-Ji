@@ -1,11 +1,14 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowRight,
   ArrowUpRight,
+  Bell,
   BellRing,
   Boxes,
   Check,
+  CheckCheck,
   ChevronDown,
   ClipboardList,
   Home,
@@ -13,8 +16,13 @@ import {
   LayoutDashboard,
   LayoutGrid,
   LogOut,
+  MapPin,
+  MessageCircle,
   PackageCheck,
+  PackageX,
   PartyPopper,
+  Phone,
+  Printer,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -23,6 +31,7 @@ import {
   Store,
   Tag,
   Tags,
+  Truck,
   Users,
   BookOpen,
   Wallet,
@@ -32,6 +41,9 @@ import {
 import Logo from '@/components/Logo';
 import CustomOrdersAdmin from '@/components/CustomOrdersAdmin';
 import { useAuth } from '@/lib/auth';
+import { productImageUrl } from '@/lib/products';
+import { usePaymentSettings } from '@/lib/settings';
+import { buildWhatsAppChatUrl } from '@/lib/whatsapp';
 import { supabase } from '@/lib/supabase';
 import {
   MEDIA_SLOT_LABELS,
@@ -105,17 +117,47 @@ type ProductRow = {
 type CollectionRow = { id: string; slug: string; label: string; description: string | null; sort_order: number; is_active: boolean };
 type CategoryRow = Category;
 type StockHistoryRow = { id: string; old_stock: number; new_stock: number; delta: number; reason: string | null; created_at: string };
+type OrderItemRow = {
+  id: string;
+  name: string;
+  size: string;
+  sku: string;
+  image_url: string;
+  price: number;
+  quantity: number;
+};
+type ShipmentEventRow = {
+  id: string;
+  status: string;
+  note: string;
+  occurred_at: string;
+};
 type OrderRow = {
   id: string;
   order_number: string;
   full_name: string;
   email: string;
+  phone: string;
+  line1: string;
+  line2: string | null;
+  city: string;
+  state: string;
+  pincode: string;
+  subtotal: number;
+  discount: number;
+  shipping: number;
   total: number;
+  coupon_code: string | null;
   status: OrderStatus;
   payment_status: string;
   payment_method: string;
   payment_reference: string | null;
+  courier_name: string;
+  tracking_number: string;
   created_at: string;
+  updated_at: string;
+  order_items?: OrderItemRow[];
+  shipment_events?: ShipmentEventRow[];
 };
 type PaymentOrder = { order_number: string; full_name: string; email: string; payment_method: string; payment_status: string; payment_reference: string | null; status: OrderStatus };
 type PaymentRow = { id: string; order_id: string; amount: number; status: 'created' | 'authorized' | 'captured' | 'failed'; razorpay_payment_id: string; payload: Record<string, unknown> | null; created_at: string; orders: PaymentOrder | null };
@@ -142,6 +184,27 @@ type DesignRequestRow = {
 };
 type MediaRow = { slot_key: MediaSlot; storage_path: string; alt_text: string; is_active: boolean };
 type StaffRow = { user_id: string; email: string; role: AdminRole | 'customer'; created_at: string };
+type AdminAlertRow = {
+  id: string;
+  kind: 'out_of_stock' | 'low_stock' | 'new_order' | 'payment_verification' | 'order_update' | 'design_request' | 'website_event';
+  severity: 'critical' | 'warning' | 'info';
+  title: string;
+  body: string;
+  entity_type: string;
+  entity_id: string | null;
+  metadata: Record<string, unknown> | null;
+  is_read: boolean;
+  created_at: string;
+};
+type StockAlertVariant = {
+  productId: string;
+  productName: string;
+  isPublished: boolean;
+  variantId: string;
+  size: string;
+  sku: string;
+  stock: number;
+};
 
 const ORDER_STATUSES: OrderStatus[] = ['new', 'payment_verification', 'confirmed', 'printing', 'packed', 'shipped', 'out_for_delivery', 'delivered', 'cancelled', 'return_requested', 'exchanged', 'refunded'];
 const REQUEST_STATUSES = ['new', 'reviewing', 'approved', 'rejected', 'completed'] as const;
@@ -303,6 +366,7 @@ function getTimeGreeting(date: Date = new Date()): string {
 }
 
 function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: string; onSignOut: () => Promise<void> }) {
+  const paymentSettings = usePaymentSettings();
   const [tab, setTab] = useState<Tab>('overview');
   const [now, setNow] = useState(() => new Date());
   const [products, setProducts] = useState<ProductRow[]>([]);
@@ -315,13 +379,19 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
   const [divineNames, setDivineNames] = useState<DivineName[]>([]);
   const [media, setMedia] = useState<MediaRow[]>([]);
   const [staff, setStaff] = useState<StaffRow[]>([]);
+  const [alerts, setAlerts] = useState<AdminAlertRow[]>([]);
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const [liveAlertToast, setLiveAlertToast] = useState<AdminAlertRow | null>(null);
+  const [ownerNotifyWhatsapp, setOwnerNotifyWhatsapp] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [adminSearch, setAdminSearch] = useState('');
   const [adminSearchFocused, setAdminSearchFocused] = useState(false);
   const [focusedOrderId, setFocusedOrderId] = useState<string | null>(null);
   const [focusedProductId, setFocusedProductId] = useState<string | null>(null);
+  const [catalogueStockFilter, setCatalogueStockFilter] = useState<'all' | 'out' | 'low'>('all');
   const adminSearchRef = useRef<HTMLDivElement | null>(null);
+  const alertMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!adminSearchFocused) return;
@@ -334,28 +404,63 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
     return () => window.removeEventListener('mousedown', onOutside);
   }, [adminSearchFocused]);
 
+  useEffect(() => {
+    if (!alertsOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (alertMenuRef.current && !alertMenuRef.current.contains(e.target as Node)) {
+        setAlertsOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [alertsOpen]);
+
   const canManageCatalogue = role === 'owner' || role === 'manager';
   const canManageOrders = true;
   const canManageContent = canManageCatalogue;
   const isOwner = role === 'owner';
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadData = useCallback(async (opts?: { silent?: boolean }) => {
+    const silent = opts?.silent ?? false;
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
-      const orderResult = await supabase
-        .from('orders')
-        .select('id, order_number, full_name, email, total, status, payment_status, payment_method, payment_reference, created_at')
-        .order('created_at', { ascending: false })
-        .limit(50);
-      const requestResult = await supabase
-        .from('design_requests')
-        .select('id, product_id, size, placement, message, email, phone, image_path, status, internal_note, created_at')
-        .order('created_at', { ascending: false })
-        .limit(50);
+      const [orderResult, requestResult, alertsResult, notifySettingsRes] = await Promise.all([
+        supabase
+          .from('orders')
+          .select(
+            'id, order_number, full_name, email, phone, line1, line2, city, state, pincode, subtotal, discount, shipping, total, coupon_code, status, payment_status, payment_method, payment_reference, courier_name, tracking_number, created_at, updated_at, order_items(id, name, size, sku, image_url, price, quantity), shipment_events(id, status, note, occurred_at)'
+          )
+          .order('created_at', { ascending: false })
+          .limit(100),
+        supabase
+          .from('design_requests')
+          .select('id, product_id, size, placement, message, email, phone, image_path, status, internal_note, created_at')
+          .order('created_at', { ascending: false })
+          .limit(50),
+        supabase
+          .from('admin_alerts')
+          .select('id, kind, severity, title, body, entity_type, entity_id, metadata, is_read, created_at')
+          .order('created_at', { ascending: false })
+          .limit(40),
+        supabase
+          .from('site_settings')
+          .select('value')
+          .eq('key', 'notifications')
+          .maybeSingle(),
+      ]);
       if (orderResult.error || requestResult.error) throw new Error('load failed');
       setOrders((orderResult.data ?? []) as OrderRow[]);
       setRequests((requestResult.data ?? []) as DesignRequestRow[]);
+      if (!alertsResult.error && Array.isArray(alertsResult.data)) {
+        setAlerts(alertsResult.data as AdminAlertRow[]);
+      }
+      const nVal = notifySettingsRes.data?.value as { owner_whatsapp_number?: string } | undefined;
+      if (typeof nVal?.owner_whatsapp_number === 'string') {
+        setOwnerNotifyWhatsapp(nVal.owner_whatsapp_number.trim());
+      }
 
       if (canManageContent) {
         const [verseResult, mediaResult] = await Promise.all([
@@ -390,9 +495,9 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
         setCollections((collectionResult.data ?? []) as CollectionRow[]);
       }
     } catch {
-      setError(friendlyError());
+      if (!silent) setError(friendlyError());
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [canManageCatalogue, canManageContent, isOwner]);
 
@@ -401,15 +506,133 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
   }, [loadData]);
 
   useEffect(() => {
+    const channel = supabase
+      .channel('admin-workspace-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
+        void loadData({ silent: true });
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'shipment_events' }, () => {
+        void loadData({ silent: true });
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'product_variants' }, () => {
+        void loadData({ silent: true });
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'design_requests' }, () => {
+        void loadData({ silent: true });
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'newsletter_subscribers' }, () => {
+        void loadData({ silent: true });
+      })
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'admin_alerts' },
+        (payload) => {
+          const row = payload.new as AdminAlertRow | undefined;
+          if (row && row.id) {
+            setAlerts((prev) => [row, ...prev.filter((a) => a.id !== row.id)].slice(0, 40));
+            setLiveAlertToast(row);
+            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+              try {
+                new Notification(row.title, { body: row.body || 'SHREEJI Admin Alert' });
+              } catch {
+                // ignore if browser blocks notification constructor
+              }
+            }
+          }
+          void loadData({ silent: true });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'admin_alerts' },
+        () => {
+          void loadData({ silent: true });
+        }
+      )
+      .subscribe();
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadData({ silent: true });
+      }
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      void supabase.removeChannel(channel);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [loadData]);
+
+  useEffect(() => {
+    if (!liveAlertToast) return;
+    const t = window.setTimeout(() => setLiveAlertToast(null), 9000);
+    return () => window.clearTimeout(t);
+  }, [liveAlertToast]);
+
+  useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const stockAlerts = useMemo<StockAlertVariant[]>(() => {
+    const rows: StockAlertVariant[] = [];
+    for (const product of products) {
+      if (product.status === 'archived') continue;
+      for (const v of product.product_variants ?? []) {
+        if (v.stock <= 10) {
+          rows.push({
+            productId: product.id,
+            productName: product.name,
+            isPublished: product.is_published,
+            variantId: v.id,
+            size: v.size,
+            sku: v.sku,
+            stock: v.stock,
+          });
+        }
+      }
+    }
+    return rows.sort((a, b) => a.stock - b.stock || a.productName.localeCompare(b.productName));
+  }, [products]);
+
+  const outOfStockCount = stockAlerts.filter((v) => v.stock === 0).length;
+  const lowStockCount = stockAlerts.filter((v) => v.stock > 0 && v.stock <= 10).length;
+  const unreadAlertsCount = alerts.filter((a) => !a.is_read).length;
+  const effectiveOwnerWhatsapp = ownerNotifyWhatsapp || (paymentSettings?.whatsapp_number ?? '').trim();
+
+  const stockWhatsAppMessage = useMemo(() => {
+    if (stockAlerts.length === 0) return '';
+    const empty = stockAlerts.filter((v) => v.stock === 0);
+    const low = stockAlerts.filter((v) => v.stock > 0);
+    const lines = ['*SHREEJI Stock & Inventory Alert*'];
+    if (empty.length > 0) {
+      lines.push(`\n🚨 *OUT OF STOCK (${empty.length}):*`);
+      empty.slice(0, 12).forEach((v) => lines.push(`• ${v.productName} (Size ${v.size}, ${v.sku}) — 0 left`));
+    }
+    if (low.length > 0) {
+      lines.push(`\n⚠️ *LOW STOCK (${low.length}):*`);
+      low.slice(0, 12).forEach((v) => lines.push(`• ${v.productName} (Size ${v.size}, ${v.sku}) — ${v.stock} left`));
+    }
+    lines.push('\nPlease restock from the SHREEJI Admin Catalogue panel.');
+    return lines.join('\n');
+  }, [stockAlerts]);
+
+  const markAlertRead = async (alertId?: string) => {
+    await supabase.rpc('admin_mark_alert_read', { p_alert_id: alertId ?? null });
+    setAlerts((prev) =>
+      alertId ? prev.map((a) => (a.id === alertId ? { ...a, is_read: true } : a)) : prev.map((a) => ({ ...a, is_read: true }))
+    );
+  };
 
   const totals = {
     revenue: orders.filter((order) => order.payment_status === 'paid').reduce((sum, order) => sum + order.total, 0),
     orders: orders.length,
     pending: orders.filter((order) => order.status !== 'delivered' && order.status !== 'cancelled' && order.status !== 'refunded').length,
-    lowStock: products.flatMap((product) => product.product_variants ?? []).filter((variant) => variant.stock > 0 && variant.stock <= 10).length,
+    lowStock: lowStockCount,
+    outOfStock: outOfStockCount,
   };
 
   const pendingVerificationCount = orders.filter(
@@ -424,7 +647,7 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
     minute: '2-digit',
   });
 
-  const refresh = () => loadData();
+  const refresh = () => loadData({ silent: true });
 
   const navGroups: { heading: string; items: NavItem[] }[] = useMemo(() => [
     { heading: '', items: [{ tab: 'overview', label: 'Overview', Icon: LayoutDashboard, show: true }] },
@@ -527,11 +750,14 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
     };
   }, [navGroups, trimmedAdminQ, canManageOrders, canManageCatalogue, orders, products, coupons, categories, collections, requests, staff]);
 
-  const jumpToTab = (nextTab: Tab, opts?: { orderId?: string; productId?: string }) => {
+  const jumpToTab = (nextTab: Tab, opts?: { orderId?: string; productId?: string; stockFilter?: 'all' | 'out' | 'low' }) => {
     setTab(nextTab);
     setFocusedOrderId(opts?.orderId ?? null);
     setFocusedProductId(opts?.productId ?? null);
+    if (opts?.stockFilter) setCatalogueStockFilter(opts.stockFilter);
+    else if (nextTab !== 'catalogue') setCatalogueStockFilter('all');
     setAdminSearchFocused(false);
+    setAlertsOpen(false);
     setAdminSearch('');
   };
 
@@ -592,6 +818,164 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
             </div>
 
             <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+              {/* Live Admin Alert Center Bell */}
+              <div ref={alertMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAlertsOpen((v) => !v)}
+                  aria-expanded={alertsOpen}
+                  aria-label="Open store alerts & stock notifications"
+                  className="relative flex h-9 min-w-[36px] items-center justify-center gap-1.5 rounded-lg border border-gold-400/40 bg-white/10 px-2.5 text-xs font-semibold text-ivory-100 transition-colors hover:border-gold-300 hover:bg-white/20"
+                >
+                  <Bell className={`h-4 w-4 ${outOfStockCount > 0 || unreadAlertsCount > 0 ? 'text-gold-300' : 'text-ivory-100'}`} aria-hidden="true" />
+                  {(unreadAlertsCount > 0 || outOfStockCount > 0 || lowStockCount > 0) && (
+                    <span className={`rounded-full px-1.5 py-0.5 text-[0.62rem] font-bold tabular-nums ${outOfStockCount > 0 ? 'bg-rose-500 text-white' : 'bg-gold-400 text-indigo-900'}`}>
+                      {Math.max(unreadAlertsCount, outOfStockCount + lowStockCount)}
+                    </span>
+                  )}
+                </button>
+
+                {alertsOpen && (
+                  <div className="absolute right-0 top-full z-50 mt-2 w-[min(92vw,24rem)] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-2xl">
+                    <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-3">
+                      <div>
+                        <p className="text-xs font-bold text-slate-900">Store &amp; Stock Alerts</p>
+                        <p className="text-[0.68rem] text-slate-500">
+                          {outOfStockCount} out of stock · {lowStockCount} low stock · {unreadAlertsCount} unread
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {unreadAlertsCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => void markAlertRead()}
+                            className="inline-flex items-center gap-1 text-[0.68rem] font-semibold text-[#64152F] hover:underline"
+                          >
+                            <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" /> Mark read
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="max-h-[68vh] space-y-3 overflow-y-auto p-3">
+                      {stockAlerts.length > 0 && (
+                        <div className="rounded-lg border border-rose-200 bg-rose-50/60 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[0.68rem] font-bold uppercase tracking-wider text-rose-800">
+                              Stock Attention ({stockAlerts.length})
+                            </p>
+                            {effectiveOwnerWhatsapp && stockWhatsAppMessage && (
+                              <a
+                                href={buildWhatsAppChatUrl(effectiveOwnerWhatsapp, stockWhatsAppMessage)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-0.5 text-[0.65rem] font-bold text-white hover:bg-emerald-700"
+                              >
+                                <MessageCircle className="h-3 w-3" aria-hidden="true" /> WhatsApp Owner
+                              </a>
+                            )}
+                          </div>
+                          <ul className="mt-2 space-y-1.5">
+                            {stockAlerts.slice(0, 6).map((v) => (
+                              <li key={v.variantId} className="flex items-center justify-between gap-2 text-xs">
+                                <button
+                                  type="button"
+                                  onClick={() => jumpToTab('catalogue', { productId: v.productId, stockFilter: v.stock === 0 ? 'out' : 'low' })}
+                                  className="min-w-0 truncate text-left font-medium text-slate-900 hover:text-[#64152F]"
+                                >
+                                  {v.productName} ({v.size})
+                                </button>
+                                <span
+                                  className={`shrink-0 rounded-full px-2 py-0.5 text-[0.62rem] font-bold ${
+                                    v.stock === 0 ? 'bg-rose-600 text-white' : 'bg-amber-200 text-amber-900'
+                                  }`}
+                                >
+                                  {v.stock === 0 ? 'OUT (0)' : `${v.stock} left`}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      <div>
+                        <p className="px-1 text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">
+                          Latest Activity &amp; Website Events
+                        </p>
+                        {alerts.length === 0 ? (
+                          <p className="px-1 py-4 text-center text-xs text-slate-500">All caught up — no recent alerts.</p>
+                        ) : (
+                          <ul className="mt-1.5 space-y-1.5">
+                            {alerts.slice(0, 10).map((a) => (
+                              <li
+                                key={a.id}
+                                className={`rounded-lg border p-2.5 text-xs ${a.is_read ? 'border-slate-100 bg-white opacity-75' : 'border-amber-200 bg-amber-50/50'}`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void markAlertRead(a.id);
+                                      if (a.entity_type === 'product' && a.entity_id) {
+                                        jumpToTab('catalogue', { productId: a.entity_id });
+                                      } else if (a.entity_type === 'order' && a.entity_id) {
+                                        jumpToTab('orders', { orderId: a.entity_id });
+                                      } else if (a.entity_type === 'design_request') {
+                                        jumpToTab('requests');
+                                      } else {
+                                        jumpToTab('notifications');
+                                      }
+                                    }}
+                                    className="min-w-0 flex-1 text-left"
+                                  >
+                                    <p className="font-semibold text-slate-900">{a.title}</p>
+                                    {a.body && <p className="mt-0.5 text-[0.7rem] text-slate-600">{a.body}</p>}
+                                    <p className="mt-1 text-[0.62rem] text-slate-400">
+                                      {new Date(a.created_at).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+                                    </p>
+                                  </button>
+                                  {effectiveOwnerWhatsapp && (
+                                    <a
+                                      href={buildWhatsAppChatUrl(effectiveOwnerWhatsapp, `*SHREEJI Update*\n${a.title}\n${a.body}`)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="shrink-0 rounded border border-emerald-200 bg-white px-2 py-0.5 text-[0.65rem] font-semibold text-emerald-700 hover:bg-emerald-50"
+                                    >
+                                      WA
+                                    </a>
+                                  )}
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-4 py-2.5 text-xs">
+                      {typeof Notification !== 'undefined' && Notification.permission === 'default' ? (
+                        <button
+                          type="button"
+                          onClick={() => void Notification.requestPermission()}
+                          className="font-semibold text-slate-600 hover:text-[#64152F]"
+                        >
+                          Enable Browser Alerts
+                        </button>
+                      ) : (
+                        <span className="text-[0.68rem] text-slate-400">Live Realtime active</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => jumpToTab('notifications')}
+                        className="font-semibold text-[#64152F] hover:underline"
+                      >
+                        Open Notification Hub →
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <Link
                 to="/"
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-gold-400/40 bg-white/10 px-3 text-xs font-medium text-ivory-100 transition-colors hover:border-gold-300 hover:bg-white/20"
@@ -678,6 +1062,16 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
                       {pendingVerificationCount}
                     </span>
                   )}
+                  {item.tab === 'catalogue' && outOfStockCount + lowStockCount > 0 && (
+                    <span className={`ml-0.5 rounded-full px-1.5 py-0.2 text-[0.6rem] font-bold ${outOfStockCount > 0 ? 'bg-rose-600 text-white' : 'bg-amber-300 text-amber-950'}`}>
+                      {outOfStockCount + lowStockCount}
+                    </span>
+                  )}
+                  {item.tab === 'notifications' && unreadAlertsCount > 0 && (
+                    <span className="ml-0.5 rounded-full bg-gold-400 px-1.5 py-0.2 text-[0.6rem] font-bold text-indigo-900">
+                      {unreadAlertsCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -697,7 +1091,15 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
                     active={tab}
                     setTab={(t) => jumpToTab(t)}
                     Icon={item.Icon}
-                    badge={item.tab === 'orders' && pendingVerificationCount > 0 ? pendingVerificationCount : undefined}
+                    badge={
+                      item.tab === 'orders' && pendingVerificationCount > 0
+                        ? pendingVerificationCount
+                        : item.tab === 'catalogue' && outOfStockCount + lowStockCount > 0
+                          ? outOfStockCount + lowStockCount
+                          : item.tab === 'notifications' && unreadAlertsCount > 0
+                            ? unreadAlertsCount
+                            : undefined
+                    }
                   >
                     {item.label}
                   </AdminNavButton>
@@ -727,8 +1129,69 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
             </button>
           </div>
+          {liveAlertToast && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 shadow-sm" role="status">
+              <div className="flex items-center gap-2.5">
+                {liveAlertToast.kind === 'out_of_stock' ? (
+                  <PackageX className="h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
+                ) : (
+                  <BellRing className="h-4 w-4 shrink-0 text-[#64152F]" aria-hidden="true" />
+                )}
+                <div>
+                  <p className="font-bold text-slate-900">{liveAlertToast.title}</p>
+                  {liveAlertToast.body && <p className="text-slate-700">{liveAlertToast.body}</p>}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {effectiveOwnerWhatsapp && (
+                  <a
+                    href={buildWhatsAppChatUrl(effectiveOwnerWhatsapp, `*SHREEJI Live Alert*\n${liveAlertToast.title}\n${liveAlertToast.body}`)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[0.7rem] font-bold text-white hover:bg-emerald-700"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" /> Notify Owner on WhatsApp
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLiveAlertToast(null)}
+                  aria-label="Dismiss live alert"
+                  className="rounded-md p-1 text-slate-500 hover:bg-amber-100"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
           {error && <p className="mb-6 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">{error}</p>}
-          {loading ? <AdminSkeleton /> : tab === 'overview' ? <Overview totals={totals} products={products} orders={orders} onNavigate={(t) => jumpToTab(t)} pendingVerifyCount={pendingVerificationCount} canManageCatalogue={canManageCatalogue} /> : tab === 'catalogue' ? <Catalogue products={products} categories={categories} collections={collections} onRefresh={refresh} focusedProductId={focusedProductId} /> : tab === 'categories' ? <CategoriesAdmin categories={categories} onRefresh={refresh} /> : tab === 'collections' ? <CollectionsAdmin collections={collections} onRefresh={refresh} /> : tab === 'homepage' ? <HomepageAdmin canEdit={canManageContent} /> : tab === 'orders' ? <Orders orders={orders} onRefresh={refresh} canDelete={isOwner} focusedOrderId={focusedOrderId} /> : tab === 'payments' ? <PaymentsAdmin canEdit={canManageCatalogue} onOpenOrders={() => jumpToTab('orders')} /> : tab === 'custom' ? <CustomOrdersAdmin role={role} /> : tab === 'coupons' ? <Coupons coupons={coupons} onRefresh={refresh} /> : tab === 'campaigns' ? <CampaignsAdmin products={products} onRefresh={refresh} /> : tab === 'notifications' ? <NotificationsAdmin /> : tab === 'verses' ? <VersesAdmin verses={verses} divineNames={divineNames} onRefresh={refresh} /> : tab === 'media' ? <MediaAdmin media={media} onRefresh={refresh} /> : tab === 'settings' ? <SiteSettingsAdmin /> : tab === 'staff' ? <StaffAdmin staff={staff} onRefresh={refresh} /> : <DesignRequests requests={requests} onRefresh={refresh} />}
+          {loading ? (
+            <AdminSkeleton />
+          ) : tab === 'overview' ? (
+            <Overview
+              totals={totals}
+              products={products}
+              orders={orders}
+              stockAlerts={stockAlerts}
+              effectiveOwnerWhatsapp={effectiveOwnerWhatsapp}
+              stockWhatsAppMessage={stockWhatsAppMessage}
+              onNavigate={(t, opts) => jumpToTab(t, opts)}
+              pendingVerifyCount={pendingVerificationCount}
+              canManageCatalogue={canManageCatalogue}
+            />
+          ) : tab === 'catalogue' ? (
+            <Catalogue
+              products={products}
+              categories={categories}
+              collections={collections}
+              onRefresh={refresh}
+              focusedProductId={focusedProductId}
+              stockFilter={catalogueStockFilter}
+              onStockFilterChange={setCatalogueStockFilter}
+              effectiveOwnerWhatsapp={effectiveOwnerWhatsapp}
+              stockWhatsAppMessage={stockWhatsAppMessage}
+            />
+          ) : tab === 'categories' ? <CategoriesAdmin categories={categories} onRefresh={refresh} /> : tab === 'collections' ? <CollectionsAdmin collections={collections} onRefresh={refresh} /> : tab === 'homepage' ? <HomepageAdmin canEdit={canManageContent} /> : tab === 'orders' ? <Orders orders={orders} onRefresh={refresh} canDelete={isOwner} focusedOrderId={focusedOrderId} /> : tab === 'payments' ? <PaymentsAdmin canEdit={canManageCatalogue} onOpenOrders={() => jumpToTab('orders')} /> : tab === 'custom' ? <CustomOrdersAdmin role={role} /> : tab === 'coupons' ? <Coupons coupons={coupons} onRefresh={refresh} /> : tab === 'campaigns' ? <CampaignsAdmin products={products} onRefresh={refresh} /> : tab === 'notifications' ? <NotificationsAdmin /> : tab === 'verses' ? <VersesAdmin verses={verses} divineNames={divineNames} onRefresh={refresh} /> : tab === 'media' ? <MediaAdmin media={media} onRefresh={refresh} /> : tab === 'settings' ? <SiteSettingsAdmin /> : tab === 'staff' ? <StaffAdmin staff={staff} onRefresh={refresh} /> : <DesignRequests requests={requests} onRefresh={refresh} />}
         </main>
       </div>
     </div>
@@ -932,39 +1395,137 @@ function Overview({
   totals,
   products,
   orders,
+  stockAlerts,
+  effectiveOwnerWhatsapp,
+  stockWhatsAppMessage,
   onNavigate,
   pendingVerifyCount,
   canManageCatalogue,
 }: {
-  totals: { revenue: number; orders: number; pending: number; lowStock: number };
+  totals: { revenue: number; orders: number; pending: number; lowStock: number; outOfStock: number };
   products: ProductRow[];
   orders: OrderRow[];
-  onNavigate: (tab: Tab) => void;
+  stockAlerts: StockAlertVariant[];
+  effectiveOwnerWhatsapp: string;
+  stockWhatsAppMessage: string;
+  onNavigate: (tab: Tab, opts?: { orderId?: string; productId?: string; stockFilter?: 'all' | 'out' | 'low' }) => void;
   pendingVerifyCount: number;
   canManageCatalogue: boolean;
 }) {
   const trend = useMemo(() => buildTrend(orders), [orders]);
   const peak = Math.max(1, ...trend.map((day) => day.revenue));
   const cards = [
-    { label: 'Paid revenue', value: formatMoney(totals.revenue), Icon: PackageCheck, target: 'payments' as Tab },
-    { label: 'Total orders', value: totals.orders.toString(), Icon: ClipboardList, target: 'orders' as Tab },
-    { label: 'Needs fulfilment', value: totals.pending.toString(), Icon: Boxes, target: 'orders' as Tab },
-    { label: 'Low-stock sizes', value: totals.lowStock.toString(), Icon: ShieldCheck, target: (canManageCatalogue ? 'catalogue' : 'overview') as Tab },
+    { label: 'Paid revenue', value: formatMoney(totals.revenue), sub: 'Verified collections', Icon: PackageCheck, target: 'payments' as Tab, stockFilter: undefined },
+    { label: 'Total orders', value: totals.orders.toString(), sub: 'All time orders', Icon: ClipboardList, target: 'orders' as Tab, stockFilter: undefined },
+    { label: 'Needs fulfilment', value: totals.pending.toString(), sub: 'Active pipeline', Icon: Boxes, target: 'orders' as Tab, stockFilter: undefined },
+    {
+      label: 'Stock alerts',
+      value: `${totals.outOfStock + totals.lowStock}`,
+      sub: `${totals.outOfStock} out · ${totals.lowStock} low`,
+      Icon: totals.outOfStock > 0 ? PackageX : ShieldCheck,
+      target: (canManageCatalogue ? 'catalogue' : 'overview') as Tab,
+      stockFilter: (totals.outOfStock > 0 ? 'out' : totals.lowStock > 0 ? 'low' : 'all') as 'all' | 'out' | 'low',
+    },
   ];
   return (
     <div className="space-y-6">
+      {/* Urgent Out-of-Stock / Low-Stock Strip */}
+      {stockAlerts.length > 0 && (
+        <section
+          aria-label="Urgent inventory alerts"
+          className={`rounded-xl border p-4 shadow-sm sm:p-5 ${
+            totals.outOfStock > 0
+              ? 'border-rose-300 bg-rose-50/90'
+              : 'border-amber-300 bg-amber-50/90'
+          }`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <span
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                  totals.outOfStock > 0 ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'
+                }`}
+              >
+                {totals.outOfStock > 0 ? (
+                  <PackageX className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                )}
+              </span>
+              <div>
+                <h2 className="font-heading text-base font-bold text-slate-900 sm:text-lg">
+                  {totals.outOfStock > 0
+                    ? `${totals.outOfStock} size${totals.outOfStock === 1 ? '' : 's'} Out of Stock${totals.lowStock > 0 ? ` · ${totals.lowStock} running low` : ''}`
+                    : `${totals.lowStock} size${totals.lowStock === 1 ? '' : 's'} running low on stock (≤ 10 left)`}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-700">
+                  Restock depleted sizes or alert the owner immediately on WhatsApp.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {effectiveOwnerWhatsapp && stockWhatsAppMessage && (
+                <a
+                  href={buildWhatsAppChatUrl(effectiveOwnerWhatsapp, stockWhatsAppMessage)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  WhatsApp Stock Alert
+                </a>
+              )}
+              {canManageCatalogue && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('catalogue', { stockFilter: totals.outOfStock > 0 ? 'out' : 'low' })}
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                >
+                  Restock Now <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-2">
+            {stockAlerts.slice(0, 8).map((v) => (
+              <button
+                key={v.variantId}
+                type="button"
+                onClick={() => canManageCatalogue && onNavigate('catalogue', { productId: v.productId, stockFilter: v.stock === 0 ? 'out' : 'low' })}
+                className={`inline-flex items-center gap-1.5 rounded-full border bg-white px-3 py-1 text-xs font-semibold transition-colors ${
+                  v.stock === 0
+                    ? 'border-rose-300 text-rose-700 hover:bg-rose-100'
+                    : 'border-amber-300 text-amber-800 hover:bg-amber-100'
+                }`}
+              >
+                <span>{v.productName} · {v.size}</span>
+                <span className={`rounded-full px-1.5 py-0.2 text-[0.65rem] font-bold ${v.stock === 0 ? 'bg-rose-600 text-white' : 'bg-amber-200 text-amber-950'}`}>
+                  {v.stock === 0 ? '0' : v.stock}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* KPI Cards */}
       <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(({ label, value, Icon, target }) => (
+        {cards.map(({ label, value, sub, Icon, target, stockFilter }) => (
           <button
             key={label}
             type="button"
-            onClick={() => onNavigate(target)}
-            className="rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#64152F]/40"
+            onClick={() => onNavigate(target, stockFilter ? { stockFilter } : undefined)}
+            className={`rounded-xl border bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 ${
+              label === 'Stock alerts' && totals.outOfStock > 0
+                ? 'border-rose-300 hover:border-rose-500'
+                : 'border-slate-200 hover:border-[#64152F]/40'
+            }`}
           >
-            <Icon className="h-5 w-5 text-[#64152F]" aria-hidden="true" />
+            <Icon className={`h-5 w-5 ${label === 'Stock alerts' && totals.outOfStock > 0 ? 'text-rose-600' : 'text-[#64152F]'}`} aria-hidden="true" />
             <p className="mt-3 text-[0.7rem] font-bold uppercase tracking-wider text-slate-500">{label}</p>
             <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-slate-900 sm:text-3xl">{value}</p>
+            <p className="mt-0.5 text-[0.7rem] text-slate-500">{sub}</p>
           </button>
         ))}
       </div>
@@ -1089,13 +1650,34 @@ function Overview({
   );
 }
 
-function Catalogue({ products, categories, collections, onRefresh, focusedProductId }: { products: ProductRow[]; categories: CategoryRow[]; collections: CollectionRow[]; onRefresh: () => void; focusedProductId?: string | null }) {
+function Catalogue({
+  products,
+  categories,
+  collections,
+  onRefresh,
+  focusedProductId,
+  stockFilter,
+  onStockFilterChange,
+  effectiveOwnerWhatsapp,
+  stockWhatsAppMessage,
+}: {
+  products: ProductRow[];
+  categories: CategoryRow[];
+  collections: CollectionRow[];
+  onRefresh: () => void;
+  focusedProductId?: string | null;
+  stockFilter: 'all' | 'out' | 'low';
+  onStockFilterChange: (next: 'all' | 'out' | 'low') => void;
+  effectiveOwnerWhatsapp: string;
+  stockWhatsAppMessage: string;
+}) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(focusedProductId ?? null);
 
   useEffect(() => {
     if (focusedProductId) setExpandedId(focusedProductId);
   }, [focusedProductId]);
+
   const deleteProduct = async (product: ProductRow) => {
     if (!window.confirm(`Permanently delete "${product.name}" with all its sizes and stock? This cannot be undone.`)) return;
     setActionError(null);
@@ -1108,15 +1690,105 @@ function Catalogue({ products, categories, collections, onRefresh, focusedProduc
     }
     onRefresh();
   };
-  return <section className="space-y-5"><p className="max-w-3xl text-sm text-indigo-600">Products stay folded until you press Edit — open one at a time to change prices, sale, photos, collections, and stock. Archiving hides a product from the store but keeps every past order intact.</p>{actionError && <p className="border border-rust-200 bg-rust-50 px-4 py-3 text-sm text-rust-600" role="alert">{actionError}</p>}<NewProductForm categories={categories} onCreated={onRefresh} /><div className="space-y-3">{products.map((product) => expandedId === product.id ? <ProductEditor key={product.id} product={product} collections={collections} onSaved={onRefresh} onDelete={() => deleteProduct(product)} onCollapse={() => setExpandedId(null)} /> : <ProductSummary key={product.id} product={product} onEdit={() => setExpandedId(product.id)} />)}</div>{products.length === 0 && <EmptyAdmin text="No products yet — use “Add a new product” above to create your first one." />}</section>;
+
+  const outProductsCount = products.filter((p) => p.status !== 'archived' && (p.product_variants ?? []).some((v) => v.stock === 0)).length;
+  const lowProductsCount = products.filter((p) => p.status !== 'archived' && (p.product_variants ?? []).some((v) => v.stock > 0 && v.stock <= 10)).length;
+
+  const visibleProducts = products.filter((product) => {
+    if (stockFilter === 'out') return product.status !== 'archived' && (product.product_variants ?? []).some((v) => v.stock === 0);
+    if (stockFilter === 'low') return product.status !== 'archived' && (product.product_variants ?? []).some((v) => v.stock > 0 && v.stock <= 10);
+    return true;
+  });
+
+  return (
+    <section className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter catalogue by stock level">
+          <button
+            type="button"
+            onClick={() => onStockFilterChange('all')}
+            className={`min-h-[34px] rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+              stockFilter === 'all' ? 'border-[#64152F] bg-[#64152F] text-white' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
+            }`}
+          >
+            All ({products.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => onStockFilterChange('out')}
+            className={`min-h-[34px] rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+              stockFilter === 'out'
+                ? 'border-rose-600 bg-rose-600 text-white'
+                : outProductsCount > 0
+                  ? 'border-rose-200 bg-rose-50 text-rose-700 hover:border-rose-300'
+                  : 'border-slate-200 bg-slate-50 text-slate-600'
+            }`}
+          >
+            Out of Stock ({outProductsCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => onStockFilterChange('low')}
+            className={`min-h-[34px] rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+              stockFilter === 'low'
+                ? 'border-amber-600 bg-amber-600 text-white'
+                : lowProductsCount > 0
+                  ? 'border-amber-200 bg-amber-50 text-amber-800 hover:border-amber-300'
+                  : 'border-slate-200 bg-slate-50 text-slate-600'
+            }`}
+          >
+            Low Stock ≤10 ({lowProductsCount})
+          </button>
+        </div>
+
+        {effectiveOwnerWhatsapp && stockWhatsAppMessage && (outProductsCount > 0 || lowProductsCount > 0) && (
+          <a
+            href={buildWhatsAppChatUrl(effectiveOwnerWhatsapp, stockWhatsAppMessage)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700"
+          >
+            <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+            WhatsApp Stock Alert
+          </a>
+        )}
+      </div>
+
+      {actionError && <p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600" role="alert">{actionError}</p>}
+      <NewProductForm categories={categories} onCreated={onRefresh} />
+      <div className="space-y-3">
+        {visibleProducts.map((product) =>
+          expandedId === product.id ? (
+            <ProductEditor key={product.id} product={product} collections={collections} onSaved={onRefresh} onDelete={() => deleteProduct(product)} onCollapse={() => setExpandedId(null)} />
+          ) : (
+            <ProductSummary key={product.id} product={product} onEdit={() => setExpandedId(product.id)} />
+          )
+        )}
+      </div>
+      {visibleProducts.length === 0 && (
+        <EmptyAdmin
+          text={
+            stockFilter === 'out'
+              ? 'No out-of-stock products right now.'
+              : stockFilter === 'low'
+                ? 'No low-stock products right now.'
+                : 'No products yet — use “Add a new product” above to create your first one.'
+          }
+        />
+      )}
+    </section>
+  );
 }
 
 function ProductSummary({ product, onEdit }: { product: ProductRow; onEdit: () => void }) {
   const archived = product.status === 'archived';
   const onSale = product.sale_price !== null;
-  const totalStock = (product.product_variants ?? []).reduce((sum, variant) => sum + variant.stock, 0);
+  const variants = product.product_variants ?? [];
+  const totalStock = variants.reduce((sum, variant) => sum + variant.stock, 0);
+  const emptySizes = variants.filter((v) => v.stock === 0);
+  const lowSizes = variants.filter((v) => v.stock > 0 && v.stock <= 10);
   return (
-    <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3.5 shadow-sm transition-colors hover:border-slate-300 ${archived ? 'border-rose-200 opacity-75' : 'border-slate-200'}`}>
+    <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3.5 shadow-sm transition-colors hover:border-slate-300 ${archived ? 'border-rose-200 opacity-75' : emptySizes.length > 0 ? 'border-rose-200' : 'border-slate-200'}`}>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <p className="truncate font-heading text-base font-bold text-slate-900">{product.name}</p>
@@ -1124,6 +1796,16 @@ function ProductSummary({ product, onEdit }: { product: ProductRow; onEdit: () =
           <span className={`rounded-full px-2 py-0.5 text-[0.62rem] font-semibold ${product.is_published ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
             {product.is_published ? 'Published' : 'Draft'}
           </span>
+          {emptySizes.length > 0 && !archived && (
+            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[0.62rem] font-bold text-rose-700">
+              Out: {emptySizes.map((v) => v.size).join(', ')}
+            </span>
+          )}
+          {lowSizes.length > 0 && !archived && (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[0.62rem] font-bold text-amber-800">
+              Low: {lowSizes.map((v) => `${v.size}(${v.stock})`).join(', ')}
+            </span>
+          )}
         </div>
         <p className="mt-0.5 text-xs text-slate-500">
           {formatMoney(product.sale_price ?? product.price)}{onSale ? ` (sale, was ${formatMoney(product.price)})` : ''} · {totalStock} in stock
@@ -1580,6 +2262,11 @@ function VariantEditor({ variant, onSaved }: { variant: VariantRow; onSaved: () 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<StockHistoryRow[] | null>(null);
+
+  useEffect(() => {
+    setStock(String(variant.stock));
+  }, [variant.stock]);
+
   const save = async () => {
     setBusy(true); setError(null);
     const { error: adjustError } = await supabase.rpc('admin_adjust_stock', { p_variant_id: variant.id, p_new_stock: Number(stock), p_reason: reason });
@@ -1593,10 +2280,35 @@ function VariantEditor({ variant, onSaved }: { variant: VariantRow; onSaved: () 
     if (historyError) { setError(friendlyError()); return; }
     setHistory((data ?? []) as StockHistoryRow[]);
   };
-  return <div className="bg-cream-200 px-3 py-2"><div className="flex items-center justify-between gap-2"><div><p className="text-xs font-medium text-indigo-800">Size {variant.size}</p><p className="text-[0.65rem] text-indigo-500">{variant.sku} · {variant.stock} in stock</p></div><div className="flex items-center gap-1"><label className="sr-only" htmlFor={`stock-${variant.id}`}>Stock for {variant.size}</label><input id={`stock-${variant.id}`} type="number" min="0" max="10000" value={stock} onChange={(event) => setStock(event.target.value)} className="h-9 w-16 border border-indigo-700/20 bg-ivory-100 px-2 text-sm" /><button onClick={save} disabled={busy} className="flex h-9 w-9 items-center justify-center text-indigo-700 hover:text-pink-600" aria-label={`Save stock for size ${variant.size}`}><RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" /></button></div></div><label className="mt-2 block text-[0.65rem] text-indigo-500">Reason (saved in the stock log)<input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={200} placeholder="e.g. courier delivery" className="mt-1 h-8 w-full border border-indigo-700/20 bg-ivory-100 px-2 text-xs" /></label>
-    {history === null ? <button onClick={loadHistory} className="mt-2 text-[0.65rem] font-medium uppercase tracking-widest2 text-indigo-500 hover:text-pink-600">Recent changes</button> : history.length === 0 ? <p className="mt-2 text-[0.65rem] italic text-indigo-500">No stock changes recorded yet.</p> : <ul className="mt-2 space-y-0.5">{history.map((entry) => <li key={entry.id} className="text-[0.65rem] text-indigo-500">{entry.old_stock} → {entry.new_stock} ({entry.delta > 0 ? '+' : ''}{entry.delta}){entry.reason ? ` · ${entry.reason}` : ''} · {new Date(entry.created_at).toLocaleDateString('en-IN', { dateStyle: 'short' })}</li>)}</ul>}
-    {error && <p className="mt-2 text-[0.65rem] text-rust-600" role="alert">{error}</p>}
-  </div>;
+  const isOut = variant.stock === 0;
+  const isLow = variant.stock > 0 && variant.stock <= 10;
+  return (
+    <div className={`rounded-lg border px-3 py-2.5 ${isOut ? 'border-rose-300 bg-rose-50/80' : isLow ? 'border-amber-300 bg-amber-50/80' : 'border-slate-200 bg-cream-200'}`}>
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+            Size {variant.size}
+            {isOut && <span className="rounded bg-rose-600 px-1.5 py-0.2 text-[0.58rem] font-bold uppercase text-white">Out</span>}
+            {isLow && <span className="rounded bg-amber-200 px-1.5 py-0.2 text-[0.58rem] font-bold uppercase text-amber-950">Low</span>}
+          </p>
+          <p className="text-[0.65rem] text-slate-500">{variant.sku} · {variant.stock} in stock</p>
+        </div>
+        <div className="flex items-center gap-1">
+          <label className="sr-only" htmlFor={`stock-${variant.id}`}>Stock for {variant.size}</label>
+          <input id={`stock-${variant.id}`} type="number" min="0" max="10000" value={stock} onChange={(event) => setStock(event.target.value)} className="h-9 w-16 rounded border border-slate-300 bg-white px-2 text-sm" />
+          <button onClick={save} disabled={busy} className="flex h-9 w-9 items-center justify-center rounded border border-slate-200 bg-white text-slate-700 hover:border-[#64152F] hover:text-[#64152F]" aria-label={`Save stock for size ${variant.size}`}>
+            <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      <label className="mt-2 block text-[0.65rem] text-slate-600">
+        Reason (saved in the stock log)
+        <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={200} placeholder="e.g. restocked 50 pcs" className="mt-1 h-8 w-full rounded border border-slate-300 bg-white px-2 text-xs" />
+      </label>
+      {history === null ? <button onClick={loadHistory} className="mt-2 text-[0.65rem] font-medium uppercase tracking-widest2 text-indigo-500 hover:text-[#64152F]">Recent changes</button> : history.length === 0 ? <p className="mt-2 text-[0.65rem] italic text-slate-500">No stock changes recorded yet.</p> : <ul className="mt-2 space-y-0.5">{history.map((entry) => <li key={entry.id} className="text-[0.65rem] text-slate-600">{entry.old_stock} → {entry.new_stock} ({entry.delta > 0 ? '+' : ''}{entry.delta}){entry.reason ? ` · ${entry.reason}` : ''} · {new Date(entry.created_at).toLocaleDateString('en-IN', { dateStyle: 'short' })}</li>)}</ul>}
+      {error && <p className="mt-2 text-[0.65rem] text-rose-600" role="alert">{error}</p>}
+    </div>
+  );
 }
 
 function CollectionsAdmin({ collections, onRefresh }: { collections: CollectionRow[]; onRefresh: () => void }) {
@@ -1750,7 +2462,11 @@ function Orders({ orders, onRefresh, canDelete, focusedOrderId }: { orders: Orde
       order.order_number.toLowerCase().includes(q) ||
       order.full_name.toLowerCase().includes(q) ||
       (order.email ?? '').toLowerCase().includes(q) ||
-      (order.payment_reference ?? '').toLowerCase().includes(q)
+      (order.phone ?? '').toLowerCase().includes(q) ||
+      (order.city ?? '').toLowerCase().includes(q) ||
+      (order.payment_reference ?? '').toLowerCase().includes(q) ||
+      (order.tracking_number ?? '').toLowerCase().includes(q) ||
+      (order.courier_name ?? '').toLowerCase().includes(q)
     );
   });
 
@@ -1856,14 +2572,26 @@ function OrderEditor({
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [status, setStatus] = useState<OrderStatus>(order.status);
   const [note, setNote] = useState('');
+  const [courierName, setCourierName] = useState(order.courier_name ?? '');
+  const [trackingNumber, setTrackingNumber] = useState(order.tracking_number ?? '');
   const [busy, setBusy] = useState(false);
   const [verifyBusy, setVerifyBusy] = useState<'approve' | 'reject' | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
 
   useEffect(() => {
     if (defaultExpanded) setExpanded(true);
   }, [defaultExpanded]);
+
+  useEffect(() => {
+    setStatus(order.status);
+  }, [order.status]);
+
+  useEffect(() => {
+    setCourierName(order.courier_name ?? '');
+    setTrackingNumber(order.tracking_number ?? '');
+  }, [order.courier_name, order.tracking_number]);
 
   const verifyAvailable = order.payment_status === 'pending' && (order.payment_method === 'upi' || order.payment_method === 'whatsapp');
 
@@ -1877,26 +2605,73 @@ function OrderEditor({
     setDeleted(true);
     onSaved();
   };
+
   const save = async (nextStatus?: OrderStatus) => {
     const targetStatus = nextStatus ?? status;
+    const trimmedCourier = courierName.trim();
+    const trimmedTracking = trackingNumber.trim();
+    const trimmedNote = note.trim();
+    const trackingChanged =
+      trimmedCourier !== (order.courier_name ?? '').trim() ||
+      trimmedTracking !== (order.tracking_number ?? '').trim();
+    const statusOrNoteChanged = targetStatus !== order.status || trimmedNote !== '';
+
     setBusy(true);
     setVerifyError(null);
-    const { error } = await supabase.rpc('admin_update_order_status', { p_order_id: order.id, p_status: targetStatus, p_note: note });
+    setSavedBanner(null);
+
+    if (trackingChanged) {
+      const { error: trackErr } = await supabase.rpc('admin_update_order_tracking', {
+        p_order_id: order.id,
+        p_courier_name: trimmedCourier,
+        p_tracking_number: trimmedTracking,
+      });
+      if (trackErr) {
+        setBusy(false);
+        setVerifyError(friendlyError(trackErr));
+        return;
+      }
+    }
+
+    if (statusOrNoteChanged || !trackingChanged) {
+      const { error } = await supabase.rpc('admin_update_order_status', {
+        p_order_id: order.id,
+        p_status: targetStatus,
+        p_note: trimmedNote,
+      });
+      if (error) {
+        setBusy(false);
+        setVerifyError(friendlyError(error));
+        return;
+      }
+    }
+
     setBusy(false);
-    if (error) setVerifyError(friendlyError(error));
-    else { setStatus(targetStatus); setNote(''); onSaved(); }
+    setStatus(targetStatus);
+    setNote('');
+    setSavedBanner('Saved & synced to customer order page.');
+    onSaved();
   };
+
   const canVerify = verifyAvailable;
   const methodLabel = order.payment_method === 'cod' ? 'COD' : order.payment_method === 'whatsapp' ? 'WhatsApp' : 'UPI';
   const verify = async (approve: boolean) => {
     if (!window.confirm(approve ? `Confirm the ${methodLabel} payment for order ${order.order_number}? The order becomes confirmed.` : `Reject the payment for order ${order.order_number}? The order is cancelled.`)) return;
-    setVerifyBusy(approve ? 'approve' : 'reject'); setVerifyError(null);
+    setVerifyBusy(approve ? 'approve' : 'reject'); setVerifyError(null); setSavedBanner(null);
     const { error } = await supabase.rpc('admin_verify_payment', { p_order_id: order.id, p_approve: approve });
     setVerifyBusy(null);
-    if (error) setVerifyError(friendlyError(error)); else onSaved();
+    if (error) setVerifyError(friendlyError(error));
+    else {
+      setSavedBanner(approve ? 'Payment approved & customer view updated.' : 'Order rejected & synced.');
+      onSaved();
+    }
   };
 
   if (deleted) return null;
+
+  const sortedEvents = [...(order.shipment_events ?? [])].sort(
+    (a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime()
+  );
 
   return (
     <article className={`overflow-hidden rounded-xl border bg-white shadow-sm transition-all ${defaultExpanded ? 'border-[#64152F] ring-1 ring-[#64152F]/20' : 'border-slate-200 hover:border-slate-300'}`}>
@@ -1922,11 +2697,17 @@ function OrderEditor({
             >
               {order.payment_status.replace(/_/g, ' ')}
             </span>
+            {order.tracking_number && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[0.65rem] font-semibold text-blue-700">
+                <Truck className="h-3 w-3" aria-hidden="true" />
+                {order.courier_name ? `${order.courier_name}: ` : ''}{order.tracking_number}
+              </span>
+            )}
           </div>
           <p className="mt-1.5 truncate text-sm font-semibold text-slate-900">
             {order.full_name}
             <span className="ml-2 text-xs font-normal text-slate-500">
-              · {new Date(order.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+              · {order.city || 'India'} · {new Date(order.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
               {order.payment_reference ? ` · UTR ${order.payment_reference}` : ''}
             </span>
           </p>
@@ -1959,7 +2740,7 @@ function OrderEditor({
         </div>
       </div>
 
-      {/* Expandable Simple Order Controls */}
+      {/* Expandable Simple Order Controls & Full Sync Details */}
       {expanded && (
         <div className="space-y-4 border-t border-slate-100 bg-slate-50/70 p-4 sm:px-5">
           {canVerify && (
@@ -1990,10 +2771,77 @@ function OrderEditor({
             </div>
           )}
 
+          {/* Customer Contact, Address & Order Items Snapshot */}
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="rounded-lg border border-slate-200 bg-white p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">
+                  Customer &amp; Delivery
+                </p>
+                <Link
+                  to={`/invoice/${order.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[0.7rem] font-semibold text-[#64152F] hover:underline"
+                >
+                  <Printer className="h-3 w-3" aria-hidden="true" /> Invoice
+                </Link>
+              </div>
+              <p className="mt-1.5 text-sm font-semibold text-slate-900">{order.full_name}</p>
+              <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-600">
+                <Phone className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                {order.phone || '—'} {order.email ? `· ${order.email}` : ''}
+              </p>
+              <p className="mt-1.5 flex items-start gap-1.5 text-xs text-slate-600">
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                <span>
+                  {order.line1}
+                  {order.line2 ? `, ${order.line2}` : ''}, {order.city}, {order.state} — {order.pincode}
+                </span>
+              </p>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-3.5">
+              <p className="text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">
+                Items ({order.order_items?.length ?? 0})
+              </p>
+              <ul className="mt-2 space-y-2">
+                {(order.order_items ?? []).map((item) => (
+                  <li key={item.id} className="flex items-center justify-between gap-2.5 text-xs">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <img
+                        src={productImageUrl(item.image_url)}
+                        alt=""
+                        className="h-9 w-8 shrink-0 rounded border border-slate-200 object-cover"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-slate-800">{item.name}</p>
+                        <p className="text-[0.68rem] text-slate-500">
+                          Size {item.size} × {item.quantity}{item.sku ? ` · ${item.sku}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-semibold tabular-nums text-slate-900">
+                      {formatMoney(item.price * item.quantity)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[0.7rem] text-slate-500">
+                <span>
+                  Subtotal {formatMoney(order.subtotal)}
+                  {order.discount > 0 ? ` · Discount -${formatMoney(order.discount)}` : ''}
+                  {` · Shipping ${order.shipping === 0 ? 'Free' : formatMoney(order.shipping)}`}
+                </span>
+                <span className="font-bold text-slate-900">Total {formatMoney(order.total)}</span>
+              </div>
+            </div>
+          </div>
+
           {/* 1-Tap Quick Stage Shortcuts */}
           <div>
             <p className="mb-1.5 text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">
-              1-Tap Status Update
+              1-Tap Status Update (Instant Customer Sync)
             </p>
             <div className="flex flex-wrap gap-1.5">
               {QUICK_NEXT_STAGES.map((stage) => {
@@ -2017,31 +2865,56 @@ function OrderEditor({
             </div>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          {/* Status, Courier, Tracking AWB & Customer Note */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[170px_180px_180px_1fr]">
             <label className="text-xs font-semibold text-slate-700">
               Status
               <select
                 value={status}
                 onChange={(event) => setStatus(event.target.value as OrderStatus)}
-                className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 sm:w-44"
+                className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900"
               >
                 {ORDER_STATUSES.map((item) => (
                   <option key={item} value={item}>{item.replace(/_/g, ' ')}</option>
                 ))}
               </select>
             </label>
-            <label className="flex-1 text-xs font-semibold text-slate-700">
-              Tracking / customer note (optional)
+            <label className="text-xs font-semibold text-slate-700">
+              Courier Partner
               <input
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder="e.g. Dispatched via Delhivery — AWB #123456"
+                value={courierName}
+                onChange={(event) => setCourierName(event.target.value)}
+                placeholder="e.g. Delhivery, BlueDart"
+                maxLength={120}
                 className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900"
               />
             </label>
+            <label className="text-xs font-semibold text-slate-700">
+              Tracking / AWB #
+              <input
+                value={trackingNumber}
+                onChange={(event) => setTrackingNumber(event.target.value)}
+                placeholder="e.g. 1234567890"
+                maxLength={120}
+                className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-xs text-slate-900"
+              />
+            </label>
+            <label className="text-xs font-semibold text-slate-700">
+              Customer Update Note (optional)
+              <input
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder="e.g. Dispatched from Vrindavan hub"
+                maxLength={500}
+                className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <button onClick={() => void save()} disabled={busy} className="inline-flex min-h-[40px] items-center rounded-lg bg-[#64152F] px-4 text-xs font-bold text-white hover:bg-[#4C0F23] disabled:opacity-60">
-                {busy ? 'Saving…' : 'Save Update'}
+                {busy ? 'Syncing…' : 'Save & Sync Update'}
               </button>
               {canDelete && (
                 <button
@@ -2054,7 +2927,31 @@ function OrderEditor({
                 </button>
               )}
             </div>
+            {savedBanner && (
+              <p className="text-xs font-semibold text-emerald-700" role="status">{savedBanner}</p>
+            )}
           </div>
+
+          {sortedEvents.length > 0 && (
+            <div className="rounded-lg border border-slate-200 bg-white p-3.5">
+              <p className="text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">
+                Live Customer Timeline ({sortedEvents.length})
+              </p>
+              <ul className="mt-2 space-y-1.5">
+                {sortedEvents.map((ev) => (
+                  <li key={ev.id} className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-slate-700">
+                    <span>
+                      <span className="font-semibold capitalize text-slate-900">{ev.status.replace(/_/g, ' ')}</span>
+                      {ev.note ? <span className="text-slate-600"> — {ev.note}</span> : null}
+                    </span>
+                    <span className="text-[0.68rem] text-slate-400">
+                      {new Date(ev.occurred_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {verifyError && <p className="text-xs font-medium text-rose-600" role="alert">{verifyError}</p>}
         </div>

@@ -35,12 +35,45 @@ const STATUS_MESSAGES: Record<string, (p: Record<string, unknown>) => string> = 
   refunded: (p) => `SHREEJI: Refund for order ${p.order_number} has been initiated. It should reflect in 5-7 working days.`,
 };
 
-function composeMessage(payload: Record<string, unknown>, sender: string): string | null {
+function composeMessage(kind: string, payload: Record<string, unknown>, sender: string): string | null {
+  if (kind === 'stock_alert') {
+    const product = String(payload.product_name ?? 'Product');
+    const size = String(payload.size ?? '');
+    const sku = String(payload.sku ?? '');
+    const newStock = Number(payload.new_stock ?? 0);
+    const oldStock = payload.old_stock;
+    if (newStock <= 0) {
+      return `🚨 *OUT OF STOCK ALERT (${sender})*\nProduct: ${product}${size ? ` (Size ${size})` : ''}\nSKU: ${sku}\nStock has finished (0 remaining). Please restock from Admin Panel.`;
+    }
+    return `⚠️ *LOW STOCK ALERT (${sender})*\nProduct: ${product}${size ? ` (Size ${size})` : ''}\nSKU: ${sku}\nRemaining Stock: ${newStock}${oldStock !== null && oldStock !== undefined ? ` (was ${oldStock})` : ''}.`;
+  }
+
+  if (kind === 'website_event') {
+    const status = String(payload.status ?? '');
+    if (status === 'design_request') {
+      const contact = String(payload.phone || payload.email || 'Customer');
+      const note = String(payload.note ?? '');
+      const msg = String(payload.message ?? '');
+      return `✨ *New Custom Design Request (${sender})*\nContact: ${contact}\nSpecs: ${note}${msg ? `\nMessage: ${msg}` : ''}`;
+    }
+    if (status === 'newsletter_signup') {
+      const email = String(payload.email ?? payload.note ?? '');
+      const waOptIn = payload.whatsapp_opt_in === true;
+      return `🔔 *New Website Subscriber (${sender})*\nEmail: ${email}${waOptIn ? '\nWhatsApp Updates: Opted In' : ''}`;
+    }
+    return `🔔 *Website Update (${sender})*: ${String(payload.note ?? status)}`;
+  }
+
   const status = String(payload.status ?? '');
   const builder = STATUS_MESSAGES[status];
   if (!builder) return null;
-  const base = builder(payload);
-  return sender ? base : base;
+  return builder(payload);
+}
+
+function normalizePhone(raw: unknown): string {
+  const digits = String(raw ?? '').replace(/[^0-9]/g, '');
+  if (digits.length === 10 && /^[6-9]/.test(digits)) return `91${digits}`;
+  return digits;
 }
 
 async function sendSms(phone: string, message: string): Promise<void> {
@@ -119,12 +152,21 @@ Deno.serve(async (req) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
-    // notifications settings (single row keyed 'notifications')
-    const settingsRows = await fetchRow(supabaseUrl, serviceKey, 'site_settings', {
-      key: 'eq.notifications',
-      select: 'value',
-    });
+    // notifications settings (single row keyed 'notifications') + fallback website WhatsApp number
+    const [settingsRows, paymentRows] = await Promise.all([
+      fetchRow(supabaseUrl, serviceKey, 'site_settings', {
+        key: 'eq.notifications',
+        select: 'value',
+      }),
+      fetchRow(supabaseUrl, serviceKey, 'payment_settings', {
+        select: 'whatsapp_number',
+        limit: '1',
+      }).catch(() => []),
+    ]);
     const settings: NotifySettings = settingsRows?.[0]?.value ?? {};
+    const websiteWhatsapp = normalizePhone(paymentRows?.[0]?.whatsapp_number);
+    const ownerNumber = normalizePhone(settings.owner_whatsapp_number) || websiteWhatsapp;
+    const whatsappCloudReady = Boolean(Deno.env.get('WHATSAPP_API_TOKEN') && Deno.env.get('WHATSAPP_PHONE_NUMBER_ID'));
 
     // claim up to 25 undelivered rows, oldest first, skip over-retried ones
     const rows: OutboxRow[] = await fetchRow(supabaseUrl, serviceKey, 'notification_outbox', {
@@ -135,22 +177,29 @@ Deno.serve(async (req) => {
       limit: '25',
     });
     if (!Array.isArray(rows) || rows.length === 0) {
-      return new Response(JSON.stringify({ ok: true, sent: 0 }), {
-        status: 200,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          sent: 0,
+          pending_count: 0,
+          owner_whatsapp_configured: ownerNumber.length >= 10,
+          cloud_api_configured: whatsappCloudReady,
+        }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        }
+      );
     }
 
-    const sender = typeof settings.sender_name === 'string' ? settings.sender_name : 'SHREEJI';
-    const ownerNumber = String(settings.owner_whatsapp_number ?? '').replace(/[^0-9]/g, '');
+    const sender = typeof settings.sender_name === 'string' && settings.sender_name.trim() ? settings.sender_name.trim() : 'SHREEJI';
     let sent = 0;
     const errors: string[] = [];
 
     for (const row of rows) {
       try {
-        const message = composeMessage(row.payload ?? {}, sender);
+        const message = composeMessage(row.kind ?? 'order_event', row.payload ?? {}, sender);
         if (!message) {
-          // unknown status: mark dispatched so it never retries forever
           await patchRow(supabaseUrl, serviceKey, 'notification_outbox', row.id, {
             dispatched_at: new Date().toISOString(),
             last_error: `unmapped status ${String(row.payload?.status ?? '')}`,
@@ -158,33 +207,43 @@ Deno.serve(async (req) => {
           continue;
         }
 
+        const isOwnerOnlyAlert = row.kind === 'stock_alert' || row.kind === 'website_event';
         const jobs: Promise<void>[] = [];
-        if (settings.customer_sms_enabled !== false) {
+
+        if (!isOwnerOnlyAlert && settings.customer_sms_enabled !== false && row.customer_phone !== 'owner') {
           jobs.push(sendSms(row.customer_phone, message));
         }
-        if (settings.customer_whatsapp_enabled === true) {
+        if (!isOwnerOnlyAlert && settings.customer_whatsapp_enabled === true && row.customer_phone !== 'owner') {
           jobs.push(sendWhatsApp(row.customer_phone, message));
         }
-        if (settings.owner_whatsapp_enabled === true && ownerNumber.length >= 10) {
-          jobs.push(sendWhatsApp(ownerNumber, `[Owner copy] ${message}`));
+        if (settings.owner_whatsapp_enabled !== false && ownerNumber.length >= 10) {
+          const ownerMsg = isOwnerOnlyAlert
+            ? message
+            : `[Owner Alert] ${message}${row.payload?.customer_phone ? ` (${row.payload.customer_phone})` : ''}`;
+          jobs.push(sendWhatsApp(ownerNumber, ownerMsg));
         }
 
         if (jobs.length === 0) {
           await patchRow(supabaseUrl, serviceKey, 'notification_outbox', row.id, {
             dispatched_at: new Date().toISOString(),
-            last_error: 'all channels disabled in settings',
+            last_error: ownerNumber.length < 10 ? 'owner whatsapp number not configured' : 'all channels disabled in settings',
           });
           continue;
         }
 
-        await Promise.allSettled(jobs);
+        const settled = await Promise.allSettled(jobs);
+        const rejected = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+        if (rejected.length === settled.length) {
+          throw new Error(rejected[0]?.reason instanceof Error ? rejected[0].reason.message : 'All notification channels failed');
+        }
+
         await patchRow(supabaseUrl, serviceKey, 'notification_outbox', row.id, {
           dispatched_at: new Date().toISOString(),
           dispatch_attempts: (row.dispatch_attempts ?? 0) + 1,
+          last_error: rejected.length > 0 ? rejected.map((r) => (r.reason instanceof Error ? r.reason.message : 'failed')).join('; ') : null,
         });
         sent += 1;
       } catch (sendErr) {
-        // keep at-least-once semantics: leave undispatched to retry next run
         errors.push(`${row.id}: ${sendErr instanceof Error ? sendErr.message : 'send failed'}`);
         await patchRow(supabaseUrl, serviceKey, 'notification_outbox', row.id, {
           dispatch_attempts: (row.dispatch_attempts ?? 0) + 1,
@@ -193,10 +252,20 @@ Deno.serve(async (req) => {
       }
     }
 
-    return new Response(JSON.stringify({ ok: true, sent, errors }), {
-      status: 200,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    });
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        sent,
+        pending_count: rows.length,
+        owner_whatsapp_configured: ownerNumber.length >= 10,
+        cloud_api_configured: whatsappCloudReady,
+        errors,
+      }),
+      {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      }
+    );
   } catch (err) {
     return new Response(
       JSON.stringify({ error: err instanceof Error ? err.message : 'Unexpected error' }),

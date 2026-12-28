@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -631,28 +631,39 @@ export function PaymentPage() {
 
   useSeo({ title: 'Secure Payment — SHREEJI Pay', description: 'Complete the payment for your SHREEJI order.' });
 
-  const load = async () => {
+  const load = useCallback(async () => {
     const o = token ? await lookupOrder(token) : null;
-    setOrder(o);
-    setFailed(!o);
+    if (o) {
+      setOrder(o);
+      setFailed(false);
+    } else {
+      setOrder(null);
+      setFailed(true);
+    }
     setLoading(false);
-  };
+  }, [token]);
 
   useEffect(() => {
-    let cancelled = false;
     setLoading(true);
-    (async () => {
-      const o = token ? await lookupOrder(token) : null;
-      if (!cancelled) {
-        setOrder(o);
-        setFailed(!o);
-        setLoading(false);
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!token) return;
+    const syncIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void load();
       }
-    })();
-    return () => {
-      cancelled = true;
     };
-  }, [token]);
+    const interval = window.setInterval(syncIfVisible, 10000);
+    window.addEventListener('focus', syncIfVisible);
+    document.addEventListener('visibilitychange', syncIfVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncIfVisible);
+      document.removeEventListener('visibilitychange', syncIfVisible);
+    };
+  }, [token, load]);
 
   useEffect(() => {
     if (!user) {

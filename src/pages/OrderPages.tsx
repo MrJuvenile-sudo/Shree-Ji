@@ -1,6 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, XCircle, PackageSearch, Smartphone, MessageCircle, Printer, ShieldCheck, Banknote } from 'lucide-react';
+import {
+  CheckCircle2,
+  XCircle,
+  PackageSearch,
+  Smartphone,
+  MessageCircle,
+  Printer,
+  ShieldCheck,
+  Banknote,
+  RefreshCw,
+  Truck,
+  Copy,
+  Check,
+  MapPin,
+} from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/lib/auth';
 import { usePaymentSettings } from '@/lib/settings';
 import { productImageUrl } from '@/lib/products';
 import { lookupOrder, type Order } from '@/lib/orderLookup';
@@ -83,77 +99,207 @@ const STATUS_LABELS: Record<string, string> = {
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  upi: 'UPI',
+  whatsapp: 'WhatsApp',
+  cod: 'Cash on Delivery',
+};
+
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  pending: 'Payment Pending',
+  paid: 'Paid & Verified',
+  failed: 'Payment Failed',
+  refunded: 'Refunded',
+};
+
+function OrderLiveSyncBar({
+  lastSynced,
+  syncing,
+  onRefresh,
+}: {
+  lastSynced: Date | null;
+  syncing: boolean;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-600 shadow-sm">
+      <span className="inline-flex items-center gap-2">
+        <span className="relative flex h-2 w-2" aria-hidden="true">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+          <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600" />
+        </span>
+        <span className="font-medium text-slate-700">Live updates active</span>
+        {lastSynced && (
+          <span className="text-slate-400">
+            · Synced {lastSynced.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+          </span>
+        )}
+      </span>
+      <button
+        type="button"
+        onClick={onRefresh}
+        disabled={syncing}
+        className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[0.7rem] font-semibold text-slate-700 transition-colors hover:border-[#64152F]/40 hover:text-slate-900 disabled:opacity-60"
+      >
+        <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+        {syncing ? 'Syncing…' : 'Refresh'}
+      </button>
+    </div>
+  );
+}
+
+function CopyTrackingButton({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore if clipboard blocked
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[0.7rem] font-semibold text-slate-700 hover:bg-slate-100"
+    >
+      {copied ? <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
+      {copied ? 'Copied' : 'Copy'}
+    </button>
+  );
+}
+
 function OrderView({ order }: { order: Order }) {
   const stepIndex = STATUS_STEPS.indexOf(order.status);
   const cancelled = ['cancelled', 'refunded'].includes(order.status);
+  const sortedEvents = [...order.events].sort(
+    (a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime()
+  );
 
   return (
-    <div>
+    <div className="space-y-4">
+      {/* Summary badges */}
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        <span className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800">
+          {STATUS_LABELS[order.status] ?? order.status}
+        </span>
+        <span
+          className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+            order.payment_status === 'paid'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : order.payment_status === 'failed'
+                ? 'border-rose-200 bg-rose-50 text-rose-700'
+                : 'border-amber-200 bg-amber-50 text-amber-800'
+          }`}
+        >
+          {PAYMENT_STATUS_LABELS[order.payment_status] ?? order.payment_status}
+        </span>
+        <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600">
+          {PAYMENT_METHOD_LABELS[order.payment_method] ?? order.payment_method.toUpperCase()}
+          {order.payment_reference ? ` · Ref ${order.payment_reference}` : ''}
+        </span>
+      </div>
+
       {/* Timeline */}
-      {!cancelled && (
-        <ol className="mt-8 grid grid-cols-4 gap-y-4 sm:grid-cols-8" aria-label="Order progress">
-          {STATUS_STEPS.map((step, i) => {
-            const done = i <= stepIndex;
-            return (
-              <li key={step} className="flex flex-col items-center text-center">
-                <span
-                  className={`flex h-8 w-8 items-center justify-center rounded-full border text-xs font-medium ${
-                    done ? 'border-gold-400 bg-gold-400 text-indigo-900' : 'border-indigo-700/25 bg-ivory-100 text-indigo-400'
-                  }`}
-                  aria-current={i === stepIndex ? 'step' : undefined}
-                >
-                  {done ? '✓' : i + 1}
-                </span>
-                <span className={`mt-1.5 text-[0.62rem] leading-tight ${done ? 'text-indigo-800 font-medium' : 'text-indigo-400'}`}>
-                  {STATUS_LABELS[step]}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
+      {!cancelled && stepIndex >= 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <ol className="grid grid-cols-4 gap-y-4 sm:grid-cols-8" aria-label="Order progress">
+            {STATUS_STEPS.map((step, i) => {
+              const done = i <= stepIndex;
+              const current = i === stepIndex;
+              return (
+                <li key={step} className="flex flex-col items-center text-center">
+                  <span
+                    className={`flex h-8 w-8 items-center justify-center rounded-full border text-xs font-semibold transition-colors ${
+                      current
+                        ? 'border-[#64152F] bg-[#64152F] text-white ring-4 ring-[#64152F]/15'
+                        : done
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : 'border-slate-300 bg-slate-50 text-slate-400'
+                    }`}
+                    aria-current={current ? 'step' : undefined}
+                  >
+                    {done ? '✓' : i + 1}
+                  </span>
+                  <span className={`mt-1.5 text-[0.62rem] leading-tight ${done ? 'font-semibold text-slate-900' : 'text-slate-400'}`}>
+                    {STATUS_LABELS[step]}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       )}
 
       {cancelled && (
-        <p className="mt-6 border border-rust-200 bg-rust-50 px-4 py-3 text-sm text-rust-500">
-          This order is {STATUS_LABELS[order.status]?.toLowerCase()}. Contact support for help.
+        <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+          This order is {STATUS_LABELS[order.status]?.toLowerCase()}. Contact support on WhatsApp or email for help.
         </p>
       )}
 
+      {/* Tracking */}
+      {(order.tracking_number || order.courier_name) && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-sm sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-blue-700 ring-1 ring-blue-200">
+                <Truck className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-blue-800">Shipment &amp; Courier</p>
+                <p className="mt-0.5 text-sm font-semibold text-slate-900">
+                  {order.courier_name || 'Courier Partner Assigned'}
+                </p>
+                {order.tracking_number && (
+                  <p className="mt-0.5 font-mono text-xs text-slate-700">AWB: {order.tracking_number}</p>
+                )}
+              </div>
+            </div>
+            {order.tracking_number && <CopyTrackingButton value={order.tracking_number} />}
+          </div>
+        </div>
+      )}
+
       {/* Events */}
-      {order.events.length > 0 && (
-        <div className="mt-8 border border-gold-400/30 bg-ivory-100 p-5">
-          <h3 className="font-heading text-xl text-indigo-800">Updates</h3>
-          <ul className="mt-3 space-y-2.5">
-            {order.events.map((ev, i) => (
-              <li key={i} className="flex gap-3 text-sm">
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-gold-400" aria-hidden="true" />
-                <span>
-                  <span className="text-indigo-800">{ev.note}</span>
-                  <span className="ml-2 text-xs text-indigo-400">
-                    {new Date(ev.occurred_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
-                  </span>
-                </span>
-              </li>
-            ))}
+      {sortedEvents.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h3 className="font-heading text-lg font-bold text-slate-900">Order Timeline &amp; Updates</h3>
+          <ul className="mt-3 space-y-3">
+            {sortedEvents.map((ev, i) => {
+              const stageLabel = ev.status ? (STATUS_LABELS[ev.status] ?? ev.status.replace(/_/g, ' ')) : 'Update';
+              return (
+                <li key={`${ev.occurred_at}-${i}`} className="flex items-start gap-3 text-sm">
+                  <span
+                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${i === 0 ? 'bg-[#64152F]' : 'bg-gold-400'}`}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-slate-900">{stageLabel}</span>
+                      {i === 0 && (
+                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[0.6rem] font-bold uppercase tracking-wider text-emerald-700">
+                          Latest
+                        </span>
+                      )}
+                      <span className="text-xs text-slate-400">
+                        {new Date(ev.occurred_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                      </span>
+                    </div>
+                    {ev.note && <p className="mt-0.5 text-xs text-slate-600">{ev.note}</p>}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
 
-      {order.tracking_number && (
-        <div className="mt-4 border border-gold-400/30 bg-ivory-100 p-5 text-sm">
-          <p className="text-indigo-800">
-            <span className="font-medium">Courier:</span> {order.courier_name || 'To be assigned'}
-          </p>
-          <p className="mt-1 text-indigo-800">
-            <span className="font-medium">Tracking number:</span> {order.tracking_number}
-          </p>
-        </div>
-      )}
-
       {/* Items */}
-      <div className="mt-8 border border-gold-400/30 bg-ivory-100 p-5 sm:p-6">
-        <h3 className="font-heading text-xl text-indigo-800">Items</h3>
-        <ul className="mt-4 divide-y divide-gold-400/15">
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <h3 className="font-heading text-lg font-bold text-slate-900">Items ({order.items.length})</h3>
+        <ul className="mt-4 divide-y divide-slate-100">
           {order.items.map((item, i) => (
             <li key={i} className="flex gap-4 py-3">
               <img
@@ -162,41 +308,43 @@ function OrderView({ order }: { order: Order }) {
                 width={64}
                 height={80}
                 loading="lazy"
-                className="h-20 w-16 rounded-sm object-cover"
+                className="h-20 w-16 rounded-md border border-slate-200 object-cover"
               />
               <div className="min-w-0 flex-1">
-                <Link to={`/products/${item.slug}`} className="font-heading text-lg text-indigo-800 hover:text-gold-600">
+                <Link to={`/products/${item.slug}`} className="font-heading text-base font-semibold text-slate-900 hover:text-[#64152F]">
                   {item.name}
                 </Link>
-                <p className="text-xs text-indigo-500">Size {item.size} · Qty {item.quantity}</p>
+                <p className="mt-0.5 text-xs text-slate-500">Size {item.size} · Qty {item.quantity}</p>
               </div>
-              <p className="text-sm font-medium text-indigo-800">{inr(item.price * item.quantity)}</p>
+              <p className="text-sm font-bold tabular-nums text-slate-900">{inr(item.price * item.quantity)}</p>
             </li>
           ))}
         </ul>
-        <dl className="mt-4 space-y-1.5 border-t border-gold-400/20 pt-4 text-sm">
-          <div className="flex justify-between text-indigo-600"><dt>Subtotal</dt><dd>{inr(order.subtotal)}</dd></div>
+        <dl className="mt-4 space-y-1.5 border-t border-slate-100 pt-4 text-sm">
+          <div className="flex justify-between text-slate-600"><dt>Subtotal</dt><dd>{inr(order.subtotal)}</dd></div>
           {order.discount > 0 && (
-            <div className="flex justify-between text-gold-600">
+            <div className="flex justify-between text-emerald-700">
               <dt>Discount {order.coupon_code ? `(${order.coupon_code})` : ''}</dt>
               <dd>-{inr(order.discount)}</dd>
             </div>
           )}
-          <div className="flex justify-between text-indigo-600">
+          <div className="flex justify-between text-slate-600">
             <dt>Shipping</dt>
             <dd>{order.shipping === 0 ? 'Free' : inr(order.shipping)}</dd>
           </div>
-          <div className="flex justify-between border-t border-gold-400/20 pt-2.5 font-medium text-indigo-800">
+          <div className="flex justify-between border-t border-slate-200 pt-2.5 text-base font-bold text-slate-900">
             <dt>Total</dt><dd>{inr(order.total)}</dd>
           </div>
         </dl>
       </div>
 
       {/* Address */}
-      <div className="mt-4 border border-gold-400/30 bg-ivory-100 p-5 text-sm">
-        <h3 className="font-heading text-xl text-indigo-800">Delivering to</h3>
-        <p className="mt-2 text-indigo-700">
-          {order.full_name} · {order.phone}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
+        <h3 className="flex items-center gap-2 font-heading text-lg font-bold text-slate-900">
+          <MapPin className="h-4 w-4 text-slate-400" aria-hidden="true" /> Delivering to
+        </h3>
+        <p className="mt-2 leading-relaxed text-slate-700">
+          <span className="font-semibold text-slate-900">{order.full_name}</span> · {order.phone}
           <br />
           {order.line1}{order.line2 ? `, ${order.line2}` : ''}
           <br />
@@ -241,24 +389,57 @@ function OrderShell({
 
 export function OrderConfirmationPage() {
   const [params] = useSearchParams();
-  const token = params.get('order') ?? '';  const [order, setOrder] = useState<Order | null>(null);
+  const token = params.get('order') ?? '';
+  const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSynced, setLastSynced] = useState<Date | null>(null);
   const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const o = token ? await lookupOrder(token) : null;
-      if (!cancelled) {
-        setOrder(o);
-        setFailed(!o);
+  const loadOrder = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!token) {
+        setFailed(true);
         setLoading(false);
+        return;
       }
-    })();
-    return () => {
-      cancelled = true;
+      if (opts?.silent) setSyncing(true);
+      else setLoading(true);
+      const o = await lookupOrder(token);
+      if (o) {
+        setOrder(o);
+        setFailed(false);
+        setLastSynced(new Date());
+      } else if (!opts?.silent) {
+        setOrder(null);
+        setFailed(true);
+      }
+      setLoading(false);
+      setSyncing(false);
+    },
+    [token]
+  );
+
+  useEffect(() => {
+    void loadOrder();
+  }, [loadOrder]);
+
+  useEffect(() => {
+    if (!token) return;
+    const syncIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadOrder({ silent: true });
+      }
     };
-  }, [token]);
+    const interval = window.setInterval(syncIfVisible, 8000);
+    window.addEventListener('focus', syncIfVisible);
+    document.addEventListener('visibilitychange', syncIfVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncIfVisible);
+      document.removeEventListener('visibilitychange', syncIfVisible);
+    };
+  }, [token, loadOrder]);
 
   if (loading) {
     return (
@@ -313,26 +494,27 @@ export function OrderConfirmationPage() {
       icon={<CheckCircle2 className="h-6 w-6" aria-hidden="true" />}
       tint="gold"
     >
-      <div className="text-center">
-        <p className="text-sm text-indigo-500">Order number</p>
-        <p className="font-heading text-2xl text-indigo-800">{order.order_number}</p>
-        <p className="mx-auto mt-3 max-w-md text-sm text-indigo-500">{subtitle}</p>
+      <div className="rounded-xl border border-slate-200 bg-white p-5 text-center shadow-sm">
+        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Order number</p>
+        <p className="mt-1 font-mono text-xl font-bold text-slate-900 sm:text-2xl">{order.order_number}</p>
+        <p className="mx-auto mt-2.5 max-w-md text-sm text-slate-600">{subtitle}</p>
       </div>
+      <OrderLiveSyncBar lastSynced={lastSynced} syncing={syncing} onRefresh={() => void loadOrder({ silent: true })} />
       {showUpi && <UpiReferencePanel token={token} order={order} />}
       {showWhatsApp && <WhatsAppPanel order={order} token={token} />}
       {isCod && order.payment_status === 'pending' && (
-        <div className="mt-6 flex items-start gap-3 border border-gold-400/40 bg-cream-200/60 p-5">
-          <Banknote className="mt-0.5 h-5 w-5 shrink-0 text-gold-600" aria-hidden="true" />
+        <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-5">
+          <Banknote className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
           <div>
-            <p className="font-heading text-lg text-indigo-800">Cash on Delivery Confirmed</p>
-            <p className="mt-1 text-sm text-indigo-600">
-              Nothing to pay right now. Please keep <span className="font-medium text-indigo-800">{inr(order.total)}</span> ready (cash or UPI) when your package arrives at {order.city}.
+            <p className="font-heading text-lg font-bold text-slate-900">Cash on Delivery Confirmed</p>
+            <p className="mt-1 text-sm text-slate-700">
+              Nothing to pay right now. Please keep <span className="font-bold text-slate-900">{inr(order.total)}</span> ready (cash or UPI) when your package arrives at {order.city}.
             </p>
           </div>
         </div>
       )}
       <OrderView order={order} />
-      <div className="mt-8 flex justify-center gap-3">
+      <div className="mt-8 flex flex-wrap justify-center gap-3">
         <Link to={`/invoice/${token}`} className="btn-outline inline-flex items-center gap-2">
           <Printer className="h-4 w-4" aria-hidden="true" /> Invoice
         </Link>
@@ -344,89 +526,159 @@ export function OrderConfirmationPage() {
 }
 
 export function TrackOrderPage() {
+  const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const token = params.get('order') ?? '';
   const [input, setInput] = useState('');
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSynced, setLastSynced] = useState<Date | null>(null);
   const [failed, setFailed] = useState(false);
 
-  const search = useCallback(async (t: string) => {
-    setLoading(true);
-    setFailed(false);
-    setOrder(null);
+  const search = useCallback(async (t: string, opts?: { silent?: boolean }) => {
+    const silent = opts?.silent ?? false;
+    if (silent) setSyncing(true);
+    else {
+      setLoading(true);
+      setFailed(false);
+      setOrder(null);
+    }
     const o = await lookupOrder(t);
-    setOrder(o);
-    setFailed(!o);
+    if (o) {
+      setOrder(o);
+      setFailed(false);
+      setLastSynced(new Date());
+    } else if (!silent) {
+      setOrder(null);
+      setFailed(true);
+    }
     setLoading(false);
+    setSyncing(false);
   }, []);
 
   useEffect(() => {
-    if (token) search(token);
+    if (token) void search(token);
+    else {
+      setOrder(null);
+      setFailed(false);
+    }
   }, [token, search]);
 
-  const submit = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (!token) return;
+    const syncIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void search(token, { silent: true });
+      }
+    };
+    const interval = window.setInterval(syncIfVisible, 8000);
+    window.addEventListener('focus', syncIfVisible);
+    document.addEventListener('visibilitychange', syncIfVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncIfVisible);
+      document.removeEventListener('visibilitychange', syncIfVisible);
+    };
+  }, [token, search]);
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = input.trim();
-    if (!/^[0-9a-f-]{36}$/i.test(trimmed)) {
-      setFailed(true);
-      setOrder(null);
+    if (/^[0-9a-f-]{36}$/i.test(trimmed)) {
+      setParams({ order: trimmed });
       return;
     }
-    setParams({ order: trimmed });
-    search(trimmed);
+    if (user && /^SHJ-/i.test(trimmed)) {
+      setLoading(true);
+      setFailed(false);
+      const { data } = await supabase
+        .from('orders')
+        .select('guest_token')
+        .ilike('order_number', trimmed)
+        .maybeSingle();
+      setLoading(false);
+      if (data?.guest_token) {
+        setParams({ order: data.guest_token as string });
+        return;
+      }
+    }
+    setFailed(true);
+    setOrder(null);
   };
 
   return (
     <OrderShell title="Track Order" icon={<PackageSearch className="h-6 w-6" aria-hidden="true" />} tint="indigo">
       {!token && (
-        <>
-          <p className="text-center text-sm text-indigo-500">
-            Paste your order link or order ID from your confirmation page or email.
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <p className="text-center text-sm text-slate-600">
+            {user
+              ? 'Paste your Order ID or enter your order number (e.g. SHJ-...) from your confirmation or account.'
+              : 'Paste your Order ID or open your tracking link from your order confirmation or WhatsApp.'}
           </p>
-          <form onSubmit={submit} className="mx-auto mt-6 flex max-w-md gap-2">
-            <label htmlFor="track-id" className="sr-only">Order ID</label>
+          <form onSubmit={submit} className="mx-auto mt-5 flex max-w-md gap-2">
+            <label htmlFor="track-id" className="sr-only">Order ID or Order Number</label>
             <input
               id="track-id"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Order ID (from your confirmation)"
-              className="min-h-[48px] w-full border border-indigo-700/30 bg-ivory-100 px-3 text-sm text-indigo-800 placeholder:text-indigo-400/60 focus:border-gold-400 focus:outline-none"
+              placeholder={user ? 'Order ID or SHJ-XXXXXX-XXXXXX' : 'Order ID (from your confirmation)'}
+              className="min-h-[46px] w-full rounded-lg border border-slate-300 bg-slate-50 px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#64152F] focus:bg-white focus:outline-none"
             />
-            <button type="submit" className="btn-primary shrink-0">Track</button>
+            <button type="submit" className="btn-primary shrink-0 rounded-lg">Track</button>
           </form>
-        </>
+        </div>
       )}
 
       {loading && (
-        <div className="animate-pulse space-y-3">
-          <div className="h-20 bg-ivory-300" />
-          <div className="h-40 bg-ivory-300" />
+        <div className="mt-4 animate-pulse space-y-3">
+          <div className="h-24 rounded-xl bg-slate-200" />
+          <div className="h-44 rounded-xl bg-slate-200" />
         </div>
       )}
 
       {!loading && failed && (
-        <p className="border border-rust-200 bg-rust-50 px-4 py-3 text-center text-sm text-rust-500" role="alert">
-          We could not find an order for that ID. Please double-check it — the ID is the long code on
-          your confirmation page.
+        <p className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-center text-sm font-medium text-rose-700" role="alert">
+          We could not find an order for that ID. Please double-check your tracking link or sign in to view My Orders.
         </p>
       )}
 
       {!loading && order && (
         <>
-          <div className="text-center">
-            <p className="font-heading text-2xl text-indigo-800">{order.order_number}</p>
-            <p className="mt-1 text-sm text-indigo-500">
-              {STATUS_LABELS[order.status] ?? order.status} · Payment {order.payment_status}
-            </p>
+          <div className="rounded-xl border border-slate-200 bg-white p-5 text-center shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Order number</p>
+            <p className="mt-1 font-mono text-xl font-bold text-slate-900 sm:text-2xl">{order.order_number}</p>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <Link to={`/invoice/${token}`} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                <Printer className="h-3.5 w-3.5" aria-hidden="true" /> Invoice
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setInput('');
+                  setOrder(null);
+                  setParams({});
+                }}
+                className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Track another order
+              </button>
+            </div>
           </div>
+          <OrderLiveSyncBar lastSynced={lastSynced} syncing={syncing} onRefresh={() => void search(token, { silent: true })} />
           <OrderView order={order} />
         </>
       )}
 
       {!token && !loading && (
-        <p className="mt-8 text-center text-xs text-slate-500">
-          Signed-in customers can view all past and active orders directly under My Account → Orders.
+        <p className="mt-6 text-center text-xs text-slate-500">
+          {user ? (
+            <>
+              Want to see every order? <Link to="/account/orders" className="font-semibold text-[#64152F] hover:underline">Open My Orders</Link>.
+            </>
+          ) : (
+            'Signed-in customers can view all past and active orders directly under My Account → Orders.'
+          )}
         </p>
       )}
     </OrderShell>

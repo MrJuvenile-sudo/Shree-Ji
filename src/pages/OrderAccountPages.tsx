@@ -10,6 +10,10 @@ import {
   ClipboardList,
   Truck,
   ShieldCheck,
+  RefreshCw,
+  Copy,
+  Check,
+  MapPin,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
@@ -137,49 +141,67 @@ function Timeline({ status }: { status: string }) {
   const closed = ['cancelled', 'refunded'].includes(status);
   if (closed || stepIndex < 0) return null;
   return (
-    <ol className="grid grid-cols-4 gap-y-4 sm:grid-cols-8" aria-label="Order progress">
-      {STATUS_STEPS.map((step, i) => {
-        const done = i <= stepIndex;
-        return (
-          <li key={step} className="flex flex-col items-center text-center">
-            <span
-              className={`flex h-8 w-8 items-center justify-center rounded-full border text-xs font-medium ${
-                done
-                  ? 'border-gold-400 bg-gold-400 text-indigo-900'
-                  : 'border-indigo-700/25 bg-ivory-100 text-indigo-400'
-              }`}
-              aria-current={i === stepIndex ? 'step' : undefined}
-            >
-              {done ? '✓' : i + 1}
-            </span>
-            <span className={`mt-1.5 text-[0.62rem] leading-tight ${done ? 'font-medium text-indigo-800' : 'text-indigo-400'}`}>
-              {STATUS_LABELS[step]}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
+    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <ol className="grid grid-cols-4 gap-y-4 sm:grid-cols-8" aria-label="Order progress">
+        {STATUS_STEPS.map((step, i) => {
+          const done = i <= stepIndex;
+          const current = i === stepIndex;
+          return (
+            <li key={step} className="flex flex-col items-center text-center">
+              <span
+                className={`flex h-8 w-8 items-center justify-center rounded-full border text-xs font-semibold transition-colors ${
+                  current
+                    ? 'border-[#64152F] bg-[#64152F] text-white ring-4 ring-[#64152F]/15'
+                    : done
+                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                      : 'border-slate-300 bg-slate-50 text-slate-400'
+                }`}
+                aria-current={current ? 'step' : undefined}
+              >
+                {done ? '✓' : i + 1}
+              </span>
+              <span className={`mt-1.5 text-[0.62rem] leading-tight ${done ? 'font-semibold text-slate-900' : 'text-slate-400'}`}>
+                {STATUS_LABELS[step]}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
 function Updates({ events }: { events: OrderEvent[] }) {
   if (events.length === 0) return null;
+  const sorted = [...events].sort(
+    (a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime()
+  );
   return (
-    <div className="border border-gold-400/30 bg-ivory-100 p-5">
-      <h3 className="font-heading text-xl text-indigo-800">Updates</h3>
-      <ul className="mt-3 space-y-2.5">
-        {events.map((ev, i) => (
-          <li key={i} className="flex gap-3 text-sm">
-            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-gold-400" aria-hidden="true" />
-            <span>
-              <span className="text-indigo-800">
-                {STATUS_LABELS[ev.status] ?? ev.status}
-                {ev.note ? ` — ${ev.note}` : ''}
-              </span>
-              <span className="ml-2 text-xs text-indigo-400">
-                {new Date(ev.occurred_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
-              </span>
-            </span>
+    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <h3 className="font-heading text-lg font-bold text-slate-900">Order Timeline &amp; Updates</h3>
+      <ul className="mt-3 space-y-3">
+        {sorted.map((ev, i) => (
+          <li key={`${ev.occurred_at}-${i}`} className="flex items-start gap-3 text-sm">
+            <span
+              className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${i === 0 ? 'bg-[#64152F]' : 'bg-gold-400'}`}
+              aria-hidden="true"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-slate-900">
+                  {STATUS_LABELS[ev.status] ?? ev.status.replace(/_/g, ' ')}
+                </span>
+                {i === 0 && (
+                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[0.6rem] font-bold uppercase tracking-wider text-emerald-700">
+                    Latest
+                  </span>
+                )}
+                <span className="text-xs text-slate-400">
+                  {new Date(ev.occurred_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                </span>
+              </div>
+              {ev.note && <p className="mt-0.5 text-xs text-slate-600">{ev.note}</p>}
+            </div>
           </li>
         ))}
       </ul>
@@ -187,27 +209,59 @@ function Updates({ events }: { events: OrderEvent[] }) {
   );
 }
 
-function Tracking({ order }: { order: FullOrder }) {
-  if (!order.tracking_number) return null;
+function CopyAwbButton({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore if clipboard blocked
+    }
+  };
   return (
-    <div className="border border-gold-400/30 bg-ivory-100 p-5 text-sm">
-      <p className="flex items-center gap-2 text-indigo-800">
-        <Truck className="h-4 w-4 text-gold-600" aria-hidden="true" />
-        <span className="font-medium">Courier:</span> {order.courier_name || 'To be assigned'}
-      </p>
-      <p className="mt-1 pl-6 text-indigo-800">
-        <span className="font-medium">Tracking number:</span>{' '}
-        <span className="font-mono tracking-wider">{order.tracking_number}</span>
-      </p>
+    <button
+      type="button"
+      onClick={copy}
+      className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-[0.7rem] font-semibold text-slate-700 hover:bg-slate-100"
+    >
+      {copied ? <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
+      {copied ? 'Copied' : 'Copy'}
+    </button>
+  );
+}
+
+function Tracking({ order }: { order: FullOrder }) {
+  if (!order.tracking_number && !order.courier_name) return null;
+  return (
+    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-sm sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-blue-700 ring-1 ring-blue-200">
+            <Truck className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-blue-800">Shipment &amp; Courier</p>
+            <p className="mt-0.5 font-semibold text-slate-900">
+              {order.courier_name || 'Courier Partner Assigned'}
+            </p>
+            {order.tracking_number && (
+              <p className="mt-0.5 font-mono text-xs text-slate-700">AWB: {order.tracking_number}</p>
+            )}
+          </div>
+        </div>
+        {order.tracking_number && <CopyAwbButton value={order.tracking_number} />}
+      </div>
     </div>
   );
 }
 
 function Items({ order }: { order: FullOrder }) {
   return (
-    <div className="border border-gold-400/30 bg-ivory-100 p-5 sm:p-6">
-      <h3 className="font-heading text-xl text-indigo-800">Items</h3>
-      <ul className="mt-4 divide-y divide-gold-400/15">
+    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <h3 className="font-heading text-lg font-bold text-slate-900">Items ({order.items.length})</h3>
+      <ul className="mt-4 divide-y divide-slate-100">
         {order.items.map((item, i) => (
           <li key={i} className="flex gap-4 py-3">
             <img
@@ -216,34 +270,34 @@ function Items({ order }: { order: FullOrder }) {
               width={64}
               height={80}
               loading="lazy"
-              className="h-20 w-16 rounded-sm object-cover"
+              className="h-20 w-16 rounded-md border border-slate-200 object-cover"
             />
             <div className="min-w-0 flex-1">
-              <Link to={`/products/${item.slug}`} className="font-heading text-lg text-indigo-800 hover:text-gold-600">
+              <Link to={`/products/${item.slug}`} className="font-heading text-base font-semibold text-slate-900 hover:text-[#64152F]">
                 {item.name}
               </Link>
-              <p className="text-xs text-indigo-500">
+              <p className="mt-0.5 text-xs text-slate-500">
                 Size {item.size} · Qty {item.quantity}
                 {item.sku ? ` · ${item.sku}` : ''}
               </p>
             </div>
-            <p className="text-sm font-medium text-indigo-800">{inr(item.price * item.quantity)}</p>
+            <p className="text-sm font-bold tabular-nums text-slate-900">{inr(item.price * item.quantity)}</p>
           </li>
         ))}
       </ul>
-      <dl className="mt-4 space-y-1.5 border-t border-gold-400/20 pt-4 text-sm">
-        <div className="flex justify-between text-indigo-600"><dt>Subtotal</dt><dd>{inr(order.subtotal)}</dd></div>
+      <dl className="mt-4 space-y-1.5 border-t border-slate-100 pt-4 text-sm">
+        <div className="flex justify-between text-slate-600"><dt>Subtotal</dt><dd>{inr(order.subtotal)}</dd></div>
         {order.discount > 0 && (
-          <div className="flex justify-between text-gold-600">
+          <div className="flex justify-between text-emerald-700">
             <dt>Discount {order.coupon_code ? `(${order.coupon_code})` : ''}</dt>
             <dd>-{inr(order.discount)}</dd>
           </div>
         )}
-        <div className="flex justify-between text-indigo-600">
+        <div className="flex justify-between text-slate-600">
           <dt>Shipping</dt>
           <dd>{order.shipping === 0 ? 'Free' : inr(order.shipping)}</dd>
         </div>
-        <div className="flex justify-between border-t border-gold-400/20 pt-2.5 font-medium text-indigo-800">
+        <div className="flex justify-between border-t border-slate-200 pt-2.5 text-base font-bold text-slate-900">
           <dt>Total</dt><dd>{inr(order.total)}</dd>
         </div>
       </dl>
@@ -253,10 +307,12 @@ function Items({ order }: { order: FullOrder }) {
 
 function Address({ order }: { order: FullOrder }) {
   return (
-    <div className="border border-gold-400/30 bg-ivory-100 p-5 text-sm">
-      <h3 className="font-heading text-xl text-indigo-800">Delivering to</h3>
-      <p className="mt-2 text-indigo-700">
-        {order.full_name} · {order.phone}
+    <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
+      <h3 className="flex items-center gap-2 font-heading text-lg font-bold text-slate-900">
+        <MapPin className="h-4 w-4 text-slate-400" aria-hidden="true" /> Delivering to
+      </h3>
+      <p className="mt-2 leading-relaxed text-slate-700">
+        <span className="font-semibold text-slate-900">{order.full_name}</span> · {order.phone}
         {order.email ? ` · ${order.email}` : ''}
         <br />
         {order.line1}{order.line2 ? `, ${order.line2}` : ''}
@@ -289,30 +345,73 @@ export function OrderHistoryPage() {
   const navigate = useNavigate();
   const [orders, setOrders] = useState<HistoryRow[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSynced, setLastSynced] = useState<Date | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    if (!user) return;
-    let cancelled = false;
-    setFailed(false);
-    supabase
-      .from('orders')
-      .select(
-        'id, order_number, status, payment_status, payment_method, total, created_at, courier_name, tracking_number, order_items(name, image_url, quantity)'
-      )
-      .order('created_at', { ascending: false })
-      .then(({ data, error }) => {
-        if (cancelled) return;
-        if (error) setFailed(true);
-        else setOrders((data ?? []) as HistoryRow[]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
+  const load = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!user) return;
+      const silent = opts?.silent ?? false;
+      if (silent) setSyncing(true);
+      else setFailed(false);
+      const { data, error } = await supabase
+        .from('orders')
+        .select(
+          'id, order_number, status, payment_status, payment_method, total, created_at, courier_name, tracking_number, order_items(name, image_url, quantity)'
+        )
+        .order('created_at', { ascending: false });
+      if (error) {
+        if (!silent) setFailed(true);
+      } else {
+        setOrders((data ?? []) as HistoryRow[]);
+        setLastSynced(new Date());
+      }
+      setSyncing(false);
+    },
+    [user]
+  );
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!user) return;
+    const channel = supabase
+      .channel(`customer-orders-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders', filter: `user_id=eq.${user.id}` },
+        () => {
+          void load({ silent: true });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'shipment_events' },
+        () => {
+          void load({ silent: true });
+        }
+      )
+      .subscribe();
+
+    const syncIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void load({ silent: true });
+      }
+    };
+    const interval = window.setInterval(syncIfVisible, 12000);
+    window.addEventListener('focus', syncIfVisible);
+    document.addEventListener('visibilitychange', syncIfVisible);
+    return () => {
+      void supabase.removeChannel(channel);
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncIfVisible);
+      document.removeEventListener('visibilitychange', syncIfVisible);
+    };
+  }, [user, load]);
 
   const canCancel = (o: HistoryRow) =>
     ['new', 'payment_verification'].includes(o.status) && o.payment_status !== 'paid';
@@ -369,9 +468,33 @@ export function OrderHistoryPage() {
   return (
     <div className={PAGE_SHELL}>
       <PageBanner title="My Orders" sub="Every order you have placed, with live status and tracking." />
-      <div className="container-site max-w-3xl py-10 sm:py-14">
+      <div className="container-site max-w-3xl py-8 sm:py-12">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-600 shadow-sm">
+          <span className="inline-flex items-center gap-2">
+            <span className="relative flex h-2 w-2" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600" />
+            </span>
+            <span className="font-medium text-slate-700">Auto-synced with SHREEJI store</span>
+            {lastSynced && (
+              <span className="text-slate-400">
+                · {lastSynced.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+              </span>
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => void load({ silent: true })}
+            disabled={syncing}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[0.7rem] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            {syncing ? 'Syncing…' : 'Refresh'}
+          </button>
+        </div>
+
         {failed && (
-          <p className="border border-rust-200 bg-rust-50 px-4 py-3 text-sm text-rust-600" role="alert">
+          <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600" role="alert">
             Could not load your orders. Please refresh the page.
           </p>
         )}
@@ -395,18 +518,29 @@ export function OrderHistoryPage() {
         {orders !== null && orders.length > 0 && (
           <ul className="space-y-4">
             {orders.map((o) => (
-              <li key={o.id} className="border border-gold-400/30 bg-ivory-100">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gold-400/15 px-5 py-4">
+              <li key={o.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
                   <div>
-                    <p className="font-heading text-lg text-indigo-900">{o.order_number}</p>
-                    <p className="mt-0.5 text-xs text-indigo-500">
+                    <p className="font-mono text-base font-bold text-slate-900">{o.order_number}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
                       {new Date(o.created_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })} ·{' '}
                       {PAYMENT_LABELS[o.payment_method] ?? o.payment_method}
                     </p>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
                     <StatusPill status={o.status} />
-                    <p className="font-heading text-xl text-indigo-900">{inr(o.total)}</p>
+                    <span
+                      className={`inline-flex min-h-[28px] items-center rounded-full px-2.5 text-[0.68rem] font-semibold uppercase tracking-wide ${
+                        o.payment_status === 'paid'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : o.payment_status === 'failed'
+                            ? 'bg-rose-50 text-rose-700'
+                            : 'bg-amber-50 text-amber-800'
+                      }`}
+                    >
+                      {o.payment_status}
+                    </span>
+                    <p className="ml-1 font-heading text-xl font-bold tabular-nums text-slate-900">{inr(o.total)}</p>
                   </div>
                 </div>
 
@@ -419,26 +553,27 @@ export function OrderHistoryPage() {
                       width={44}
                       height={44}
                       loading="lazy"
-                      className="h-11 w-11 rounded-sm object-cover"
+                      className="h-11 w-11 rounded border border-slate-200 object-cover"
                       title={item.name}
                     />
                   ))}
                   {(o.order_items ?? []).length > 4 && (
-                    <span className="text-xs text-indigo-500">
+                    <span className="text-xs text-slate-500">
                       +{(o.order_items ?? []).length - 4} more
                     </span>
                   )}
                 </div>
 
-                {o.tracking_number && (
-                  <p className="px-5 pb-1 text-xs text-indigo-600">
-                    <Truck className="mr-1 inline h-3.5 w-3.5 text-gold-600" aria-hidden="true" />
-                    {o.courier_name ? `${o.courier_name} · ` : ''}
-                    <span className="font-mono">{o.tracking_number}</span>
+                {(o.tracking_number || o.courier_name) && (
+                  <p className="px-5 pb-2 text-xs font-medium text-blue-700">
+                    <Truck className="mr-1.5 inline h-3.5 w-3.5" aria-hidden="true" />
+                    {o.courier_name ? `${o.courier_name}` : 'Courier Assigned'}
+                    {o.tracking_number ? ` · ` : ''}
+                    {o.tracking_number && <span className="font-mono">{o.tracking_number}</span>}
                   </p>
                 )}
 
-                <div className="flex flex-wrap gap-2 border-t border-gold-400/15 px-5 py-3">
+                <div className="flex flex-wrap gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-3">
                   <button onClick={() => navigate(`/orders/${o.id}`)} className="btn-outline min-h-[40px] px-4 text-xs">
                     View details
                   </button>
@@ -494,34 +629,33 @@ export function OrderDetailPage() {
   const [order, setOrder] = useState<FullOrder | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSynced, setLastSynced] = useState<Date | null>(null);
 
-  useEffect(() => {
-    if (authLoading) return;
-    if (!user || !orderId) {
-      setLoading(false);
-      setFailed(true);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setFailed(false);
-    (async () => {
-      // RLS: only the owner of the order can select these rows.
+  const loadOrder = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!user || !orderId) return;
+      const silent = opts?.silent ?? false;
+      if (silent) setSyncing(true);
+      else {
+        setLoading(true);
+        setFailed(false);
+      }
+
+      // RLS: only the owner of the order (or staff) can select these rows.
       const [head, items, events] = await Promise.all([
-        supabase
-          .from('orders')
-          .select('*')
-          .eq('id', orderId)
-          .maybeSingle(),
+        supabase.from('orders').select('*').eq('id', orderId).maybeSingle(),
         supabase.from('order_items').select('*').eq('order_id', orderId).order('name'),
         supabase.from('shipment_events').select('*').eq('order_id', orderId).order('occurred_at'),
       ]);
-      if (cancelled) return;
+
       if (head.error || !head.data || items.error || events.error) {
-        setFailed(true);
+        if (!silent) setFailed(true);
         setLoading(false);
+        setSyncing(false);
         return;
       }
+
       const o = head.data as Record<string, unknown>;
       setOrder({
         order_number: String(o.order_number ?? ''),
@@ -567,12 +701,58 @@ export function OrderDetailPage() {
           };
         }),
       });
+      setLastSynced(new Date());
       setLoading(false);
-    })();
-    return () => {
-      cancelled = true;
+      setSyncing(false);
+    },
+    [user, orderId]
+  );
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user || !orderId) {
+      setLoading(false);
+      setFailed(true);
+      return;
+    }
+    void loadOrder();
+  }, [authLoading, user, orderId, loadOrder]);
+
+  useEffect(() => {
+    if (!user || !orderId) return;
+    const channel = supabase
+      .channel(`order-detail-${orderId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders', filter: `id=eq.${orderId}` },
+        () => {
+          void loadOrder({ silent: true });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'shipment_events', filter: `order_id=eq.${orderId}` },
+        () => {
+          void loadOrder({ silent: true });
+        }
+      )
+      .subscribe();
+
+    const syncIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadOrder({ silent: true });
+      }
     };
-  }, [user, authLoading, orderId]);
+    const interval = window.setInterval(syncIfVisible, 12000);
+    window.addEventListener('focus', syncIfVisible);
+    document.addEventListener('visibilitychange', syncIfVisible);
+    return () => {
+      void supabase.removeChannel(channel);
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncIfVisible);
+      document.removeEventListener('visibilitychange', syncIfVisible);
+    };
+  }, [user, orderId, loadOrder]);
 
   if (loading || authLoading) {
     return (
@@ -622,7 +802,30 @@ export function OrderDetailPage() {
         </div>
       </div>
 
-      <div className="container-site max-w-3xl space-y-4 py-10 sm:py-14">
+      <div className="container-site max-w-3xl space-y-4 py-8 sm:py-12">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-600 shadow-sm">
+          <span className="inline-flex items-center gap-2">
+            <span className="relative flex h-2 w-2" aria-hidden="true">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600" />
+            </span>
+            <span className="font-medium text-slate-700">Live updates active</span>
+            {lastSynced && (
+              <span className="text-slate-400">
+                · Synced {lastSynced.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+              </span>
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => void loadOrder({ silent: true })}
+            disabled={syncing}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[0.7rem] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            {syncing ? 'Syncing…' : 'Refresh'}
+          </button>
+        </div>
         <Timeline status={order.status} />
         <Updates events={order.events} />
         <Tracking order={order} />

@@ -156,17 +156,43 @@ export function AccountPage() {
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
-    supabase
-      .from('orders')
-      .select('id, order_number, status, payment_status, payment_method, total, created_at, full_name, phone, line1, city, state, pincode')
-      .order('created_at', { ascending: false })
-      .then(({ data, error }) => {
-        if (cancelled) return;
-        if (error) setOrdersError(true);
-        else setOrders(data ?? []);
-      });
+    const fetchRecentOrders = async () => {
+      const { data, error } = await supabase
+        .from('orders')
+        .select('id, order_number, status, payment_status, payment_method, total, created_at, full_name, phone, line1, city, state, pincode')
+        .order('created_at', { ascending: false });
+      if (cancelled) return;
+      if (error) setOrdersError(true);
+      else {
+        setOrdersError(false);
+        setOrders(data ?? []);
+      }
+    };
+    void fetchRecentOrders();
+
+    const channel = supabase
+      .channel(`account-orders-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders', filter: `user_id=eq.${user.id}` },
+        () => {
+          void fetchRecentOrders();
+        }
+      )
+      .subscribe();
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void fetchRecentOrders();
+      }
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
+      void supabase.removeChannel(channel);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [user]);
 
