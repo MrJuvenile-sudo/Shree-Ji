@@ -718,29 +718,97 @@ export function PaymentPage() {
     );
   }
 
-  const awaitingPayment = order.payment_status === 'pending' && order.status !== 'cancelled';
   const isUpi = order.payment_method === 'upi';
+  const hasSubmittedUpiRef = isUpi && (Boolean(order.payment_reference) || order.status === 'payment_verification');
+  const awaitingPayment = order.payment_status === 'pending' && !hasSubmittedUpiRef && order.status !== 'cancelled';
 
   if (!awaitingPayment) {
+    const isCancelled = order.status === 'cancelled';
+    const isVerifiedPaid = order.payment_status === 'paid';
     return shell(
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm sm:p-8">
-        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-          <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
-        </span>
-        <h1 className="mt-4 font-heading text-2xl font-bold text-slate-900">
-          {order.payment_status === 'paid' ? 'Payment Received' : 'Payment Submitted'}
-        </h1>
-        <p className="mt-1 text-sm font-medium text-slate-600">
-          Order {order.order_number} · {inr(order.total)}
-        </p>
-        <p className="mx-auto mt-3 max-w-md text-sm text-slate-500">
-          {order.payment_status === 'paid'
-            ? 'Your payment has been verified and your order is confirmed. Radhe Radhe.'
-            : 'We have received your payment details and are confirming your order.'}
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-3">
-          <Link to={`/track-order?order=${token}`} className="btn-outline rounded-lg">Track this Order</Link>
-          <Link to="/shop" className="btn-primary rounded-lg">Continue Shopping</Link>
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="bg-[#0B2545] px-5 py-4 text-white sm:px-7">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[0.65rem] font-semibold uppercase tracking-widest2 text-emerald-300">
+                SHREEJI Pay · Secured Receipt
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-bold">{order.order_number}</p>
+            </div>
+            <p className="font-heading text-xl font-bold tabular-nums">{inr(order.total)}</p>
+          </div>
+        </div>
+
+        <div className="p-6 text-center sm:p-8">
+          <span
+            className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${
+              isCancelled
+                ? 'bg-rose-50 text-rose-600 ring-1 ring-rose-200'
+                : 'bg-emerald-50 text-emerald-600 ring-4 ring-emerald-100'
+            }`}
+          >
+            {isCancelled ? (
+              <XCircle className="h-7 w-7" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
+            )}
+          </span>
+
+          <h1 className="mt-4 font-heading text-2xl font-bold text-slate-900 sm:text-3xl">
+            {isCancelled
+              ? 'Order Cancelled'
+              : isVerifiedPaid
+                ? 'Payment Success! Order Confirmed'
+                : 'Payment Success — Reference Submitted'}
+          </h1>
+
+          {order.payment_reference && (
+            <p className="mt-2 inline-block rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-mono text-xs font-semibold text-emerald-800">
+              UPI UTR: {order.payment_reference}
+            </p>
+          )}
+
+          <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-slate-600">
+            {isCancelled
+              ? 'This order has been cancelled. Contact SHREEJI support if you need assistance.'
+              : isVerifiedPaid
+                ? `Your UPI payment of ${inr(order.total)} is verified and your order is confirmed! We are preparing your order with care. Radhe Radhe.`
+                : `Your UPI payment reference for ${inr(order.total)} has been submitted. Our team verifies the UTR within minutes — this page updates automatically once confirmed!`}
+          </p>
+
+          {!isCancelled && (
+            <div className="mx-auto mt-6 max-w-md rounded-xl border border-slate-200 bg-slate-50 p-4 text-left text-xs text-slate-600">
+              <p className="font-bold uppercase tracking-wider text-slate-800">What happens next</p>
+              <ol className="mt-2.5 space-y-2">
+                <li className="flex items-start gap-2">
+                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[0.6rem] font-bold text-white">✓</span>
+                  <span><strong>Step 1:</strong> Payment {isVerifiedPaid ? 'verified by SHREEJI' : 'UTR received & sent to SHREEJI Admin'}.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[0.6rem] font-bold ${isVerifiedPaid ? 'bg-emerald-600 text-white' : 'bg-amber-200 text-amber-900'}`}>
+                    {isVerifiedPaid ? '✓' : '2'}
+                  </span>
+                  <span><strong>Step 2:</strong> Order Confirmed → Printed → Packed carefully at our workshop.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-slate-300 text-[0.6rem] font-bold text-slate-800">3</span>
+                  <span><strong>Step 3:</strong> Shipped with live Courier &amp; AWB tracking synced to your Order Page &amp; Invoice.</span>
+                </li>
+              </ol>
+            </div>
+          )}
+
+          <div className="mt-7 flex flex-wrap justify-center gap-3">
+            <Link to={`/order-confirmation?order=${token}`} className="btn-primary inline-flex items-center gap-2 rounded-lg">
+              View Order &amp; Live Tracking
+            </Link>
+            <Link to={`/invoice/${token}`} className="btn-outline inline-flex items-center gap-2 rounded-lg">
+              View Invoice
+            </Link>
+            <Link to="/shop" className="btn-outline rounded-lg">
+              Continue Shopping
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -754,8 +822,8 @@ export function PaymentPage() {
           order={order}
           isOwner={role === 'owner'}
           onPaid={() => {
-            setOrder({ ...order, payment_status: 'payment_verification' });
-            load();
+            setOrder({ ...order, status: 'payment_verification' });
+            void load();
           }}
         />
       ) : order.payment_method === 'whatsapp' ? (

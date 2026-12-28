@@ -24,16 +24,15 @@ import { buildOrderWhatsAppMessage, buildWhatsAppChatUrl } from '@/lib/whatsapp'
 
 function UpiReferencePanel({ token, order }: { token: string; order: Order }) {
   return (
-    <div className="mt-6 border border-gold-400/40 bg-cream-200/60 p-5">
-      <h3 className="flex items-center gap-2 font-heading text-xl text-indigo-800">
-        <Smartphone className="h-5 w-5 text-gold-600" aria-hidden="true" /> One step left — pay by UPI
+    <div className="mt-4 rounded-xl border border-indigo-200 bg-white p-5 shadow-sm">
+      <h3 className="flex items-center gap-2 font-heading text-lg font-bold text-slate-900">
+        <Smartphone className="h-5 w-5 text-[#64152F]" aria-hidden="true" /> One step left — complete UPI payment
       </h3>
-      <p className="mt-2 text-sm text-indigo-600">
-        Pay {inr(order.total)} securely through your own UPI app on our dedicated payment page, then your
-        order is confirmed by our team.
+      <p className="mt-2 text-sm text-slate-600">
+        Pay {inr(order.total)} securely through Google Pay, PhonePe, Paytm, or QR code, then submit your 12-digit UTR to verify and confirm your order.
       </p>
-      <Link to={`/pay/${token}`} className="btn-primary mt-3 inline-flex min-h-[44px] items-center gap-2">
-        <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Go to secure payment
+      <Link to={`/pay/${token}`} className="btn-primary mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-lg">
+        <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Pay {inr(order.total)} via UPI
       </Link>
     </div>
   );
@@ -41,32 +40,62 @@ function UpiReferencePanel({ token, order }: { token: string; order: Order }) {
 
 function WhatsAppPanel({ order, token }: { order: Order; token: string }) {
   const paymentSettings = usePaymentSettings();
+  const [copied, setCopied] = useState(false);
   const number = paymentSettings?.whatsapp_number ?? '';
-  if (!number) {
-    return (
-      <div className="mt-6 border border-gold-400/40 bg-cream-200/60 p-5 text-sm text-indigo-700">
-        Your WhatsApp order <span className="font-medium">{order.order_number}</span> is saved. Our team will reach out to you on <span className="font-medium">{order.phone}</span> shortly to confirm.
-      </div>
-    );
-  }
-  const waUrl = buildWhatsAppChatUrl(number, buildOrderWhatsAppMessage(order, token));
+  const prefilledMessage = buildOrderWhatsAppMessage(order, token);
+
+  const copySummary = async () => {
+    try {
+      await navigator.clipboard.writeText(prefilledMessage);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore if clipboard blocked
+    }
+  };
 
   return (
-    <div className="mt-6 border border-green-700/30 bg-green-50 p-5">
-      <h3 className="flex items-center gap-2 font-heading text-xl text-indigo-800">
-        <MessageCircle className="h-5 w-5 text-green-700" aria-hidden="true" /> Send your order on WhatsApp
+    <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-sm">
+      <h3 className="flex items-center gap-2 font-heading text-lg font-bold text-slate-900">
+        <MessageCircle className="h-5 w-5 text-emerald-700" aria-hidden="true" /> Confirm Your Order on WhatsApp
       </h3>
-      <p className="mt-2 text-sm text-indigo-700">
-        Your order is saved. Tap below to open WhatsApp with your complete item &amp; delivery summary prefilled — our team will confirm payment and dispatch with you there.
+      <p className="mt-1.5 text-sm text-slate-700">
+        Your order <span className="font-mono font-bold text-slate-900">{order.order_number}</span> is saved and stock is reserved for you.
       </p>
-      <a
-        href={waUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="btn-primary mt-4 inline-flex min-h-[44px] items-center gap-2 bg-green-700 text-white hover:bg-green-800"
-      >
-        <MessageCircle className="h-4 w-4" aria-hidden="true" /> Open WhatsApp &amp; Send Order
-      </a>
+
+      {number ? (
+        <div className="mt-4 flex flex-wrap gap-2.5">
+          <a
+            href={buildWhatsAppChatUrl(number, prefilledMessage)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700"
+          >
+            <MessageCircle className="h-4 w-4" aria-hidden="true" /> Open WhatsApp &amp; Send Order
+          </a>
+          <button
+            type="button"
+            onClick={() => void copySummary()}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            {copied ? <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+            {copied ? 'Message Copied' : 'Copy Order Message'}
+          </button>
+        </div>
+      ) : (
+        <p className="mt-3 text-sm text-slate-700">
+          Our team will reach out to you on <span className="font-semibold text-slate-900">{order.phone}</span> shortly to confirm.
+        </p>
+      )}
+
+      <div className="mt-4 rounded-lg border border-emerald-200/80 bg-white p-3.5 text-xs text-slate-600">
+        <p className="font-bold uppercase tracking-wider text-slate-800">What happens after you send</p>
+        <ol className="mt-2 space-y-1.5">
+          <li><strong>1.</strong> Tap <strong>Open WhatsApp &amp; Send Order</strong> — your items, total, and tracking link are prefilled automatically.</li>
+          <li><strong>2.</strong> Our team confirms payment/dispatch with you directly in WhatsApp chat and clicks <strong>Approve &amp; Confirm</strong>.</li>
+          <li><strong>3.</strong> This screen updates automatically to <strong>Order Confirmed</strong> and tracks every shipping step live.</li>
+        </ol>
+      </div>
     </div>
   );
 }
@@ -466,33 +495,47 @@ export function OrderConfirmationPage() {
     );
   }
 
-  const showUpi = order.payment_method === 'upi' && order.payment_status === 'pending' && order.status !== 'cancelled';
-  const showWhatsApp = order.payment_method === 'whatsapp' && order.payment_status === 'pending' && order.status !== 'cancelled';
-  const isCod = order.payment_method === 'cod' && order.status !== 'cancelled';
+  const isCancelled = order.status === 'cancelled' || order.status === 'refunded';
+  const isConfirmedProgress =
+    order.payment_status === 'paid' ||
+    ['confirmed', 'printing', 'packed', 'shipped', 'out_for_delivery', 'delivered'].includes(order.status);
+  const isUpiPendingPay =
+    order.payment_method === 'upi' && order.payment_status === 'pending' && order.status === 'new' && !order.payment_reference && !isCancelled;
+  const isUpiVerifying =
+    order.payment_method === 'upi' && order.payment_status === 'pending' && (order.status === 'payment_verification' || Boolean(order.payment_reference)) && !isCancelled;
+  const showWhatsApp =
+    order.payment_method === 'whatsapp' && !isConfirmedProgress && order.payment_status === 'pending' && !isCancelled;
+  const isCod = order.payment_method === 'cod' && !isCancelled;
 
-  const headerTitle =
-    order.payment_status === 'paid'
+  const headerTitle = isCancelled
+    ? 'Order Cancelled'
+    : isConfirmedProgress || isCod
       ? 'Order Confirmed'
-      : isCod
-        ? 'Order Confirmed'
-        : showWhatsApp
-          ? 'Order Saved'
-          : 'Order Received';
+      : showWhatsApp
+        ? 'Order Saved — Confirm on WhatsApp'
+        : isUpiVerifying
+          ? 'Payment Submitted — Verifying UTR'
+          : 'Complete Your UPI Payment';
 
-  const subtitle =
-    order.payment_status === 'paid'
-      ? `Thank you, ${order.full_name} — your payment was verified. We will begin preparing your order with care. Radhe Radhe.`
+  const subtitle = isCancelled
+    ? 'This order was cancelled. Reach out to support if you need help.'
+    : isConfirmedProgress && order.payment_status === 'paid'
+      ? `Thank you, ${order.full_name} — Payment Success! Your order is confirmed and moving through preparation & dispatch. Radhe Radhe.`
       : isCod
-        ? `Thank you, ${order.full_name}! Your Cash on Delivery order is confirmed and will be packed shortly. Radhe Radhe.`
-        : showWhatsApp
-          ? `Thank you, ${order.full_name}! Your order is saved — tap WhatsApp below to send your order details to our team. Radhe Radhe.`
-          : 'Your order is saved. Complete the UPI payment step below and our team will confirm your order shortly. Radhe Radhe.';
+        ? `Thank you, ${order.full_name}! Your Cash on Delivery order is CONFIRMED. No advance payment needed — pay ${inr(order.total)} at delivery. Radhe Radhe.`
+        : isConfirmedProgress
+          ? `Thank you, ${order.full_name}! Your order is confirmed and queued for packing. Live shipping updates appear below. Radhe Radhe.`
+          : showWhatsApp
+            ? `Thank you, ${order.full_name}! Tap WhatsApp below to send your order details so our team can confirm and dispatch it. Radhe Radhe.`
+            : isUpiVerifying
+              ? `Thank you, ${order.full_name}! Your UPI UTR (${order.payment_reference ?? 'submitted'}) is being verified — this screen updates to Order Confirmed automatically.`
+              : 'Your order is reserved. Tap below to pay via UPI and confirm your order. Radhe Radhe.';
 
   return (
     <OrderShell
       title={headerTitle}
-      icon={<CheckCircle2 className="h-6 w-6" aria-hidden="true" />}
-      tint="gold"
+      icon={isCancelled ? <XCircle className="h-6 w-6" aria-hidden="true" /> : <CheckCircle2 className="h-6 w-6" aria-hidden="true" />}
+      tint={isCancelled ? 'rust' : 'gold'}
     >
       <div className="rounded-xl border border-slate-200 bg-white p-5 text-center shadow-sm">
         <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Order number</p>
@@ -500,16 +543,37 @@ export function OrderConfirmationPage() {
         <p className="mx-auto mt-2.5 max-w-md text-sm text-slate-600">{subtitle}</p>
       </div>
       <OrderLiveSyncBar lastSynced={lastSynced} syncing={syncing} onRefresh={() => void loadOrder({ silent: true })} />
-      {showUpi && <UpiReferencePanel token={token} order={order} />}
+      {isUpiPendingPay && <UpiReferencePanel token={token} order={order} />}
+      {isUpiVerifying && (
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-sm">
+          <p className="font-heading text-lg font-bold text-slate-900">UPI Payment Reference Submitted</p>
+          {order.payment_reference && (
+            <p className="mt-1 font-mono text-xs font-semibold text-emerald-800">UTR: {order.payment_reference}</p>
+          )}
+          <p className="mt-1.5 text-sm text-slate-700">
+            Our team is verifying your transfer. Once approved in Admin, your order automatically flips to <strong>Confirmed</strong> and moves to packing &amp; dispatch.
+          </p>
+        </div>
+      )}
       {showWhatsApp && <WhatsAppPanel order={order} token={token} />}
       {isCod && order.payment_status === 'pending' && (
-        <div className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-5">
-          <Banknote className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
-          <div>
-            <p className="font-heading text-lg font-bold text-slate-900">Cash on Delivery Confirmed</p>
-            <p className="mt-1 text-sm text-slate-700">
-              Nothing to pay right now. Please keep <span className="font-bold text-slate-900">{inr(order.total)}</span> ready (cash or UPI) when your package arrives at {order.city}.
-            </p>
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-sm">
+          <div className="flex items-start gap-3">
+            <Banknote className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" aria-hidden="true" />
+            <div>
+              <p className="font-heading text-lg font-bold text-slate-900">Cash on Delivery Confirmed</p>
+              <p className="mt-1 text-sm text-slate-700">
+                Your order is <strong>Confirmed</strong> with nothing to pay now. Keep <span className="font-bold text-slate-900">{inr(order.total)}</span> ready (cash or UPI) when your parcel arrives in {order.city}.
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 rounded-lg border border-emerald-200/80 bg-white p-3.5 text-xs text-slate-600">
+            <p className="font-bold uppercase tracking-wider text-slate-800">What happens next</p>
+            <ol className="mt-2 space-y-1.5">
+              <li><strong>1. Order Confirmed (Done):</strong> Inventory reserved &amp; sent to our packing workshop.</li>
+              <li><strong>2. Printed &amp; Dispatched:</strong> Courier partner &amp; AWB tracking appear here automatically once shipped.</li>
+              <li><strong>3. Pay at Doorstep:</strong> Pay {inr(order.total)} via Cash or UPI when delivered.</li>
+            </ol>
           </div>
         </div>
       )}
