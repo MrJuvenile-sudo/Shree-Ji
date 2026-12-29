@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Smartphone } from 'lucide-react';
-import { buildUpiIntentLink } from '@/lib/upi';
+import { buildUpiUri } from '@/lib/upi';
 
 interface UpiQrProps {
   vpa: string;
@@ -27,7 +27,7 @@ export function UpiQrCard({
       setFailed(true);
       return;
     }
-    QRCode.toDataURL(buildUpiIntentLink(vpa, payee, amount, note), {
+    QRCode.toDataURL(buildUpiUri(vpa, payee, amount, note), {
       errorCorrectionLevel: 'M',
       margin: 2,
       width: 480,

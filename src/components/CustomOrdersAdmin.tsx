@@ -7,6 +7,7 @@ import {
   type CustomStatus,
 } from '@/lib/customOrders';
 import { EmptyAdmin } from '@/components/EmptyAdmin';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { friendlyError, formatMoney } from '@/lib/adminShared';
 import { fetchProducts, productImageUrl, type Product } from '@/lib/products';
 
@@ -528,6 +529,13 @@ function OrderTicket({ order, canEdit, isOwner, onChanged, onClose }: {
   const [error, setError] = useState<string | null>(null);
   const [artworkUrl, setArtworkUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone: 'primary' | 'danger';
+    onRun: () => Promise<void>;
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -559,16 +567,24 @@ function OrderTicket({ order, canEdit, isOwner, onChanged, onClose }: {
   );
 
   const verify = (kind: 'advance' | 'balance', approve: boolean) => {
-    const question = approve
+    const description = approve
       ? kind === 'advance'
         ? `Confirm the advance payment for ${order.custom_number}? Production can then begin.`
         : `Confirm the balance payment for ${order.custom_number}? Dispatch can then begin.`
-      : `Reject this ${kind} reference for ${order.custom_number}? The customer is asked to pay again.`;
-    if (!window.confirm(question)) return;
-    return act(
-      async () => await supabase.rpc('admin_verify_custom_payment', { p_custom_order_id: order.id, p_kind: kind, p_approve: approve }),
-      approve ? 'Payment verified.' : 'Payment rejected — the customer can pay again.'
-    );
+      : `Reject this ${kind} reference for ${order.custom_number}? The customer can pay again.`;
+    setConfirmState({
+      title: approve ? `Approve ${kind} payment?` : `Reject ${kind} payment?`,
+      description,
+      confirmLabel: approve ? 'Approve Payment' : 'Reject Reference',
+      tone: approve ? 'primary' : 'danger',
+      onRun: async () => {
+        await act(
+          async () => await supabase.rpc('admin_verify_custom_payment', { p_custom_order_id: order.id, p_kind: kind, p_approve: approve }),
+          approve ? 'Payment verified.' : 'Payment rejected — the customer can pay again.'
+        );
+        setConfirmState(null);
+      },
+    });
   };
 
   const move = () => act(
@@ -577,12 +593,20 @@ function OrderTicket({ order, canEdit, isOwner, onChanged, onClose }: {
   );
 
   const deleteOrder = () => {
-    if (!window.confirm(`Permanently delete ${order.custom_number} for ${order.full_name}? Its payment references and history are removed too. This cannot be undone.`)) return;
-    if (!window.confirm('Second confirmation: delete this counter order for good? Cancelled or refunded sales should be kept, not deleted.')) return;
-    void act(
-      async () => await supabase.rpc('admin_delete_custom_order', { p_custom_order_id: order.id }),
-      'Order deleted.'
-    ).then(() => onClose());
+    setConfirmState({
+      title: `Permanently delete ${order.custom_number}?`,
+      description: `Removes ${order.custom_number} for ${order.full_name}, including payment references and history. Cancelled or refunded sales should usually be kept.`,
+      confirmLabel: 'Delete Forever',
+      tone: 'danger',
+      onRun: async () => {
+        await act(
+          async () => await supabase.rpc('admin_delete_custom_order', { p_custom_order_id: order.id }),
+          'Order deleted.'
+        );
+        setConfirmState(null);
+        onClose();
+      },
+    });
   };
 
   const uploadArtwork = async (file: File) => {
@@ -733,6 +757,16 @@ function OrderTicket({ order, canEdit, isOwner, onChanged, onClose }: {
 
       {message && <p className="mt-3 text-xs text-green-300" role="status">{message}</p>}
       {error && <p className="mt-2 text-xs text-rust-300" role="alert">{error}</p>}
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title ?? ''}
+        description={confirmState?.description}
+        confirmLabel={confirmState?.confirmLabel}
+        tone={confirmState?.tone ?? 'primary'}
+        busy={busy}
+        onConfirm={() => confirmState ? confirmState.onRun() : undefined}
+        onClose={() => !busy && setConfirmState(null)}
+      />
     </div>
   );
 }

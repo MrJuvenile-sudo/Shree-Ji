@@ -1,150 +1,122 @@
-# SHREEJI — Master Specification
+# MISSION
+Make my EXISTING SHREEJI store (https://shreeji-alpha.vercel.app) safe and ready to launch. Act as principal full-stack engineer, database and security engineer, product designer and QA lead.
+SHREEJI: devotional clothing, "Divine Craft, Timeless Grace.", maroon #64152F, ivory #FFF9F1, gold #C6A15B. Keep the current design identity.
 
-**Tagline:** "Wear Your Devotion" · **Line:** "Bhakti in every thread. Grace in every design."
+# RULES
+- First read the whole codebase and write down the real stack, database, auth, routes and hosting. Do not assume Next.js or any schema.
+- Save this prompt as SPEC.md and reread it before each stage.
+- For every bug: reproduce, find the root cause, fix, add a test, retest in the browser.
+- Do not rebuild. Ask before migrations on live data or deploying to production. Test on a preview or staging copy. Mark test orders and remove them only with my approval.
+- Custom code; no third-party payment gateway.
+- No invented reviews, claims, discounts, numbers or credentials.
+- Never call something working unless you ran it.
 
-Premium, custom-coded devotional fashion e-commerce for India, inspired by Radha Rani,
-Shri Krishna and Vrindavan. Goals: (1) memorable devotional experience, (2) easy confident
-buying, (3) shareable products, (4) an admin panel that runs the business without a developer.
+# STAGE 1: LAUNCH BLOCKERS
 
-## Working rules
-- Build in phases; build only the current phase, test it, report what works and what is pending, then wait.
-- No dead buttons or links. Features from later phases are hidden, not stubbed with fake content.
-- NEVER invent: reviews, ratings, sales numbers, stock urgency, shlokas, translations, fabric
-  claims, policies, business details. Use clear "To be added" placeholders.
-- Ask the owner before changing the stack or removing a requirement.
+## 1. Admin Approve, Reject, Cancel fail
+Error: null value in column "data" of relation "admin_audit_logs" violates not-null constraint.
+Find every insert path, including database triggers and functions. Always write a JSON object with actor, action, previous status, new status, reason and time; coalesce null to an empty object where the row is inserted. A column default alone does not fix an explicit NULL. Keep NOT NULL.
 
-## Stack
-- React + TypeScript + Tailwind (Bolt default), one modular codebase for store, admin and server logic.
-- Supabase (Bolt-managed) for database, auth and storage from Phase 2 onward.
-- Razorpay for payments (test mode first). Courier integration behind an adapter (Shiprocket later).
-- Secrets stay on the server.
+## 2. "Order Not Found" on UPI Continue and Pay Now
+Trace the ID from order creation to the payment route. Check order number versus UUID, database access rules for guests and users, and redirect before the row is saved. Save the order first, then open the payment page using a long random token verified on the server. Old unpaid orders must open from My Orders and tracking. Give clear states for paid, cancelled and expired.
 
-## Brand
-- Character: divine, elegant, calm, modern, authentic. Spiritual luxury — a fashion house with
-  the peace of a temple. Never loud, cluttered or cheap.
-- Voice: warm, respectful, simple English with Hindi devotional phrases ("Radhe Radhe") sparingly.
-- Sacred imagery is respected: never crop through a face, never cover a face with text or buttons,
-  never use sacred images as repeating backgrounds. All artwork is the owner's; never copy other
-  sites' images, text or logos.
+## 3. Track Order shows nothing
+Fix the query and access rules. Require order number plus phone, rate-limit it, trim spaces and ignore letter case. Show status timeline, payment status, items, courier and tracking number, or a clear "not found".
 
-## Design system
-- Colours: Royal Indigo `#17264B` (primary), Antique Gold `#C5A15B` (accent), Temple Ivory
-  `#F5F0E6` (background), Vrindavan Rust `#8D4738` (highlight). WCAG AA contrast. No small gold
-  text on ivory.
-- Type: Cormorant Garamond (headings), Inter (body), Noto Serif Devanagari (Hindi/Sanskrit).
-- Layout: generous space, large photography, 4:5 product images, thin gold dividers, restrained
-  peacock-feather and lotus line details.
-- Motion: soft fades and gentle zoom; respect reduced motion; no autoplay sound.
-- Mobile first: bottom bar (Home, Shop, Wishlist, Cart, Account), swipeable carousels, 44px+ tap
-  targets. Tablet and desktop fully designed.
+## 4. One order system
+All changes go through one server-side transaction: check the change is allowed, update order and payment status, adjust stock, write the audit log. Customer, admin, stock and payments screens update without reload, and roll back visibly on failure.
+Order: Pending, Confirmed, Packed, Shipped, Delivered, Cancelled, Returned.
+Payment: Unpaid, Pending Verification, Paid, Rejected, Refund Due, Refunded.
+- Stock is reserved once and released once; double clicks and repeated cancel or reject must not add stock twice.
+- Customers can cancel only before Packed. Cancelling a paid order creates Refund Due.
+- Replace browser alert and confirm with branded dialogs asking a reason, and clear success or error messages. Hide Pay Now and Cancel when not allowed.
 
-## Sitemap
-Store: Home, Shop All, T-Shirts, Oversized T-Shirts, Hoodies, Bags, Vrindavan Collection, Product
-Detail, Search Results, Wishlist, Cart, Checkout, Order Confirmation, Order Tracking, Login, My
-Account, About, Contact.
-Information: Size Guide, Fabric & Wash Care, FAQs, Shipping, Returns/Refunds/Exchanges, Privacy,
-Terms, Grievance Redressal, 404.
-Menu: Home, Shop (Men, Women, Unisex — filters on ONE catalogue, never duplicate products),
-Collections (Vrindavan), About.
+## 5. Payments
+UPI: separate SHREEJI payment page; QR created when tapped; app buttons only for a verified merchant UPI ID; Copy UPI ID; 12-digit reference; duplicates rejected; Pending Verification until an admin checks the bank credit. There is no webhook or automatic confirmation with direct UPI. Rejection shows the reason and allows retry. Unpaid orders expire after an admin-set time.
+COD: eligibility and charge from admin; confirm before dispatch; Mark as Paid only when cash is received; handle returned-to-origin.
+WhatsApp: a separate admin queue; reserve stock only on confirmation; admin records payment manually.
+Payments screen lists every payment and refund and matches orders.
 
-## Homepage order
-1. Announcement bar (devotional line, offer, shipping note)
-2. Sticky header (social icons incl. YouTube, logo, menu, search, account, wishlist, cart count)
-3. Hero (one very large central Shri Ji image, uncluttered; tagline; "Shop Collection" + "Explore Vrindavan")
-4. Shop by Collections (four large image cards)
-5. "Shop Directly" tabs All / T-Shirts / Oversized / Hoodies / Bags with product carousel, Quick View, Add to Cart
-6. A separate section per category, each with its own theme line, carousel and "View all"
-7. Vrindavan Collection: immersive indigo-and-gold storytelling section (all Radha Rani & Krishna themed products)
-8. The Meaning Behind the Design: shloka, Hindi + English meaning, linked product (placeholder until owner supplies authentic text + source)
-9. Why SHREEJI: verified fabric, print, delivery and support facts (no invented claims)
-10. Customer photos and verified reviews — HIDDEN until real ones exist
-11. Newsletter + WhatsApp opt-in, both unchecked
-12. Full footer: brand story, shop links, search, all information pages, Track Order, Instagram/Facebook/YouTube/WhatsApp, email, legal business details, grievance officer, payment methods (all "To be added" until provided)
+## 6. WhatsApp messages
+The number comes only from admin settings; never hard-code it. Build from the order saved on the server, encode with encodeURIComponent, and keep long carts short with an order link. Browsers block pop-ups opened after a save request, so use same-tab navigation or a visible "Open WhatsApp" link. Tell the customer to press Send. Links use random tokens, never guessable order numbers, and expose no personal data.
 
-## Listings and product pages (Phase 2+)
-- Filters: category, fit, size, colour, price, availability; sorting; search by name, design, shloka;
-  second image on hover; wishlist; quick view; helpful empty states.
-- Product page /products/[slug]: 5–7 images (front, back, print close-up, worn) + zoom + optional video;
-  MRP, selling price, tax note, stock state, colour, size, quantity; size guide with real measurements;
-  Add to Cart, Buy Now, Wishlist, Share; sticky mobile buy bar; pincode delivery check + return terms;
-  description, design story, shloka block (owner-supplied only); fabric/GSM/fit/print/wash care/origin;
-  verified reviews with photos; FAQs; related and recently viewed.
-- Unpublished products return 404. Changed slugs redirect.
+New order:
+*॥ श्री राधारमणो विजयते ॥*
+*SHREEJI | New Order*
 
-## Cart, checkout, account (Phase 3)
-- Cart drawer + cart page: quantities, coupon, real free-shipping progress, one optional add-on.
-- Guest checkout, minimal fields, Indian address/phone validation, all charges visible before payment.
-- Razorpay (UPI, cards, net banking) test mode; COD controlled by pincode + order value.
-- Account: profile, addresses, orders, invoices, tracking, wishlist, returns/exchanges, data deletion request.
-- Guest cart and wishlist persist and merge on login.
+*Order:* #{number}
+*Date:* {date}
 
-## Admin panel /admin (Phase 4)
-Roles: owner, manager, order staff — server-side permission checks, MFA.
-Modules: dashboard (real revenue, orders, low stock, top products); products & variants (add, edit,
-duplicate, draft, preview, publish, archive, bulk edit, SEO fields); categories & collections;
-artwork library; shloka manager; inventory with movement history; orders; customers; coupons; review
-moderation; returns & refunds; homepage manager (hero, announcement, banners, carousels, section order);
-policy & FAQ editor; settings (shipping, COD, GST, support contacts); sales reports with CSV export; audit log.
-Store and admin share one database — changes appear on the store immediately.
+*Items*
+1. {name} | Size {size} | {colour} | Qty {qty} | ₹{line}
 
-## Data and order rules (Phase 2+)
-Tables: profiles, roles, addresses, products, variants, categories, collections, artworks, shlokas,
-media, inventory movements, carts, wishlists, orders, order items, payments, shipments, coupons,
-reviews, returns, price history, content blocks, audit logs, consents.
-- Order items snapshot name, SKU, price and tax so later edits never change old orders.
-- Order states: New → Payment Verification → Confirmed → Printing → Packed → Shipped → Out for
-  Delivery → Delivered; plus Cancelled, Return, Exchange, Refunded.
-- Prices and coupons calculated on the server. Verify payment signatures and webhooks; handle repeated
-  webhooks idempotently; reserve stock and prevent overselling.
+Subtotal: ₹{subtotal}
+Discount: -₹{discount}
+Shipping: {shipping}
+*Total: ₹{total}*
 
-## Security
-RLS on every table, input validation, rate limiting, secure sessions, private storage for master
-artwork, upload checks (type/content/size), no secrets in the client, backups and error monitoring.
+*Name:* {name}
+*Phone:* {phone}
+*Address:* {address}, {pincode}
 
-## Buying psychology (honest only)
-- First screen: feeling and identity. Then easy choice by category. Product page: meaning, quality,
-  fit, then delivery and returns.
-- Real festival drops for Janmashtami, Radhashtami and Holi.
-- Back-in-stock alerts; cart reminders only with consent.
-- NO fake timers, fake scarcity, fake discounts, pre-ticked boxes, hidden fees or guilt pop-ups.
+Please confirm my order.
+(Omit empty lines such as Discount or Size.)
 
-## Sharing (Phase 5)
-WhatsApp share + copy link on products and wishlist; server-rendered link previews (image + price);
-downloadable shloka card with product link; gift message; referral reward admin can disable;
-post-delivery invitation to add a photo review.
+Also create short matching templates for: UPI reference shared, custom design request, admin order confirmed, dispatched (courier, tracking number, link), cancelled, payment not verified. Admin sends these with one click.
 
-## India compliance
-- Price reductions show the lowest price in the 30 days before the reduction (from price history).
-- Show legal name, address, customer care and grievance officer email, landline and mobile (owner supplies).
-- Grievances: acknowledge within 48h, customer gets a copy of the recorded complaint, resolve within
-  one month, ticket tracking in admin.
-- Label sponsored listings. Slot for the annual dark-pattern self-audit certificate — never generate one.
-- Clear consent and privacy notice for every kind of data collected.
+## 7. Security
+Access rules on every table. Customers cannot read others' data or change price, status, stock or role. Admin actions are checked on the server. No service keys in the browser. Server calculates totals. Rate limits and safe private uploads.
 
-## SEO, speed, accessibility, analytics
-Unique titles/descriptions, product structured data, sitemap, robots.txt, canonical URLs, OG images,
-alt text. Mobile targets: LCP ≤ 2.5s, INP ≤ 200ms, CLS ≤ 0.1. Lazy images. Keyboard navigation,
-visible focus, labelled forms. Track view, search, add to cart, checkout, purchase, share; GA4 and
-Meta Pixel only after consent.
+## 8. Homepage text flash
+The devotional line shows a default, then changes to my setting. Include the saved setting in the first render if the stack supports it; otherwise reserve the space with a neutral loader. Never show the old default. Saving in admin must refresh it.
 
-## Demo data
-10 demo products per category (40 total) with variants and stock, marked DEMO, placeholder images.
-Admin can unpublish all in one action before launch.
+## 9. Storefront cleanup (verify each on the live site)
+"Huddie" spelling, "Top girls wear" tab name, empty Vrindavan section (hide until it has products), "The collection is being prepared", demo product text, duplicate or empty social links, footer year, support email, festive banner dates.
+Sale labels: show a discount only with a real earlier price (lowest in the previous 30 days). Policy pages complete, with grievance officer details; complaints acknowledged in 48 hours and resolved within one month.
 
-## Phases and acceptance checks
-1. Design system, navigation, footer, complete homepage. Check: looks premium at 360px and desktop.
-2. Database, demo data, listings, search, product pages. Check: a new product gets its own page without code.
-3. Cart, wishlist, checkout, payments, account, tracking. Check: test order succeeds; failed payment is not marked paid.
-4. Admin panel. Check: price/stock edits appear on the store; staff cannot reach owner functions.
-5. Policies, grievance flow, sharing, SEO, security, speed. Check: full mobile journey from browsing to delivered order.
-After each phase: list what was built, what was tested, what failed, and which keys or content are needed from the owner.
+## 10. One source for all business settings (Stage 1)
+Keep these in one admin-editable settings record: UPI ID, payee name, UPI QR, verified merchant switch, WhatsApp number and message header, support email and phone, business name and address, grievance officer, GSTIN, COD rules, shipping charges, payment expiry, social links, and on/off for each payment method.
+- Checkout, UPI page, QR, app links, every WhatsApp button and message, footer, contact and policy pages, invoices, emails and admin templates read from this record. Policy wording stays in code; contact details and values come from settings.
+- Search the code and database and remove every hard-coded or old UPI ID, phone number, email and QR.
+- A saved change applies immediately, with no redeploy or stale cache, including for unpaid orders opened again.
+- Generate the QR from the current UPI ID and amount. Disable any uploaded QR image that does not match the current UPI ID.
+- Changing the UPI ID switches the verified merchant setting off until confirmed again.
+- Record on each payment the UPI ID and payee the customer was shown, so the admin checks the right bank account. Old orders keep this history.
+- Validate the UPI ID and number formats. Before saving, show a preview with a test QR and a test WhatsApp link.
+- Only Super Admin can change UPI details and the WhatsApp number, after re-entering the password. Log the old and new value and email an alert.
+- If a value is empty, hide that option.
 
-## Future features (data model ready, nothing shown)
-Marketplace selling (Amazon, Flipkart) and customer design customisation.
+# STAGE 2: REQUIRED FEATURES
+- Reviews: logged-in buyers of a delivered item can rate 1 to 5, write text and add photos; one per order item, editable; admin sidebar page to approve, reject, reply, and switch reviews on globally or per product; product page shows average, star breakdown, verified badge, sort and filter. Start empty.
+- Related products: admin-chosen, else same collection or category; exclude current and out-of-stock.
+- Product page description, design story, theme line, fabric, care and quality details all come from the product form. Empty fields are hidden.
+- Shipping charge, free limit and pincode rules managed in admin and applied identically in cart, checkout and server.
+- Design Your Own: choose product, colour, size, front or back; upload own image or reference, pick stickers, add text and idea notes; drag, resize and rotate inside a print area with live preview on the garment; works by touch. Save the preview, original files, layer positions and notes. It becomes a request that admin reviews and quotes; 50% UPI advance, balance before dispatch; no COD. Show that the preview is approximate and ask for upload rights.
 
-## Phase 1 status (current)
-Built: design system, announcement bar, sticky header, mobile bottom bar, complete homepage (sections
-1–9, 11, 12 — section 10 hidden per honesty rule), placeholder info pages so no link is dead, 404.
-Placeholder stock photos are used ONLY as temporary visual placeholders; all real artwork will be the
-owner's. Pending from owner: real Shri Ji artwork, authentic shlokas with source + translation,
-announcement offer, legal/business details, review photos.
+# STAGE 3: STORE UPGRADES
+Check each first; fix or build only what is broken or missing.
+- Shop page: short banner, category chips, filters, sorting, clean product cards; 2 columns on phones, 4 on desktop.
+- Fast images: WebP or AVIF in several sizes, lazy loading, fixed ratios; mobile LCP 2.5s or less.
+- Mobile top bar: slim and sticky, menu left, logo centre, search and cart right.
+- Login and sign up: clean devotional design, Google and email, password reset; never forced for browsing or buying.
+- My Account, Wishlist, Cart, My Orders: redesigned with status timeline and helpful empty states.
+- About page: Our Story and Our Craft editable in admin. One default product description, editable per product.
+- Vrindavan dropdown in the menu, with products chosen and ordered from admin; works by touch and keyboard.
+- SEO: page titles, link previews with product image, structured data, sitemap.
+
+# STAGE 4: ADMIN SIMPLICITY
+Use plain words and one clear action per screen.
+- Dashboard: today's verified sales, open orders, payments to verify, low stock, a Needs Attention list, sales line, order status donut, payment method pie.
+- Add Product wizard: Basics and Photos; Price, Sizes and Stock; Page Details; Preview and Publish. Autosave draft.
+- Orders: tabs by status and method; a side panel with steps Items, Payment, Shipping, History; show only the next valid action.
+- Simplify categories, collections, coupons, festive offers, payments, POS, design requests, website settings, notifications and staff. POS shares the same stock and order system.
+- Staff roles: Super Admin, Admin, Staff. Admin runs the store but cannot manage Super Admins. Staff see only assigned modules. Enforce on the server.
+
+# FINAL TEST (desktop and 360, 390, 768, 1440px)
+Run and record each: register, login, guest checkout; search, product, cart, coupon; UPI submit, verify, reject, retry, expire; COD to paid; WhatsApp message; Pay Now; track; cancel and stock return; admin approve and reject; last-item race; double click; review; design request; product create to live page; POS sale; staff permission limits; direct API tampering; production build; no console errors.
+
+Settings test: change the UPI ID, WhatsApp number and shipping charge in admin, then confirm the new values on checkout, UPI page, scanned QR, WhatsApp message, footer and policy pages without redeploying.
+
+# REPORT
+Table: workflow, pass or fail, evidence, fix. Then a GO or NO-GO decision with every remaining blocker. Do not say GO while any Stage 1 item fails.
+Start with Stage 1.

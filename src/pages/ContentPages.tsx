@@ -1,9 +1,20 @@
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { IMAGES } from '@/data/images';
-import { usePaymentSettings, useSiteSettings } from '@/lib/settings';
+import { useBusinessSettings } from '@/lib/settings';
 
 export function AboutPage() {
+  const { settings } = useBusinessSettings();
+  const storyTitle = settings.about_story_title.trim() || 'Bhakti in every thread. Grace in every design.';
+  const storyParagraphs = (settings.about_story_body || '')
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const craftTitle = settings.about_craft_title.trim() || 'Made with Care';
+  const craftBody =
+    settings.about_craft_body.trim() ||
+    'Every garment is crafted from combed cotton with fade-resistant devotional prints and careful quality checks on every stitch.';
+
   return (
     <div className="animate-fade-in">
       <div className="bg-indigo-800">
@@ -27,30 +38,22 @@ export function AboutPage() {
             src={IMAGES.weaving}
             alt="Artisan weaving on a traditional handloom"
             loading="lazy"
+            decoding="async"
+            width={930}
+            height={620}
             className="absolute inset-0 h-full w-full object-cover"
           />
         </div>
         <div>
           <p className="eyebrow text-gold-600">Our Story</p>
           <h2 className="mt-3 font-heading text-3xl leading-tight text-indigo-800 sm:text-4xl">
-            Bhakti in every thread. Grace in every design.
+            {storyTitle}
           </h2>
           <span className="mt-4 block h-px w-16 bg-gold-400" aria-hidden="true" />
           <div className="mt-6 space-y-4 text-sm leading-relaxed text-indigo-500 sm:text-base">
-            <p>
-              SHREEJI began with a simple feeling: the peace of standing before Radha Rani in
-              Vrindavan, and the wish to carry that feeling into everyday life — quietly, elegantly,
-              and without noise.
-            </p>
-            <p>
-              We design devotional fashion for people who wear their bhakti not as a costume, but as
-              a part of who they are. Every print begins with meaning. Every fabric is chosen with
-              care. Nothing is loud; everything is heartfelt.
-            </p>
-            <p>
-              From Vrindavan&apos;s timeless grace to modern everyday silhouettes, each garment is
-              crafted to honour devotion with comfort, dignity, and quiet beauty.
-            </p>
+            {storyParagraphs.map((para, idx) => (
+              <p key={idx}>{para}</p>
+            ))}
           </div>
           <Link to="/shop" className="btn-gold mt-8">
             Explore the Collection
@@ -62,10 +65,9 @@ export function AboutPage() {
         <div className="container-site">
           <div className="mx-auto max-w-2xl text-center">
             <p className="eyebrow text-gold-600">Our Craft</p>
-            <h2 className="mt-3 font-heading text-3xl text-indigo-800">Made with Care</h2>
+            <h2 className="mt-3 font-heading text-3xl text-indigo-800">{craftTitle}</h2>
             <p className="mt-4 text-sm leading-relaxed text-indigo-500">
-              Every garment is crafted from combed cotton with fade-resistant devotional prints and
-              careful quality checks on every stitch.
+              {craftBody}
             </p>
           </div>
           <div className="mt-10 grid gap-4 sm:grid-cols-3 sm:gap-6">
@@ -75,7 +77,7 @@ export function AboutPage() {
               { img: IMAGES.yarn, label: 'Honest materials' },
             ].map((c) => (
               <figure key={c.label} className="overflow-hidden bg-ivory-300">
-                <img src={c.img} alt={c.label} loading="lazy" className="aspect-[3/2] w-full object-cover" />
+                <img src={c.img} alt={c.label} loading="lazy" decoding="async" width={930} height={620} className="aspect-[3/2] w-full object-cover" />
                 <figcaption className="p-4 text-center text-sm font-medium text-indigo-700">{c.label}</figcaption>
               </figure>
             ))}
@@ -87,29 +89,29 @@ export function AboutPage() {
 }
 
 export function ContactPage() {
-  const settings = useSiteSettings();
-  const paymentSettings = usePaymentSettings();
-  const contact = settings?.contact ?? {};
+  const { settings } = useBusinessSettings();
   const details = [
-    contact.email && {
+    settings.support_email && {
       label: 'Email',
-      value: contact.email,
-      href: `mailto:${contact.email}`,
+      value: settings.support_email,
+      href: `mailto:${settings.support_email}`,
     },
-    contact.customer_care && { label: 'Customer care', value: contact.customer_care },
-    contact.grievance_name && {
+    settings.support_phone && { label: 'Customer care', value: settings.support_phone },
+    (settings.grievance_officer_name || settings.grievance_officer_contact) && {
       label: 'Grievance officer',
-      value: [contact.grievance_name, contact.grievance_details].filter(Boolean).join(' · '),
+      value: [settings.grievance_officer_name, settings.grievance_officer_contact].filter(Boolean).join(' · '),
     },
-    contact.business_name_address && { label: 'Registered address', value: contact.business_name_address },
+    (settings.business_name || settings.business_address) && {
+      label: 'Registered business & address',
+      value: [settings.business_name, settings.business_address].filter(Boolean).join(' · '),
+    },
+    settings.gstin && { label: 'GSTIN', value: settings.gstin },
   ].filter((item): item is { label: string; value: string; href?: string } => typeof item === 'object' && item.value.trim().length > 0);
-  const paymentMethods = paymentSettings
-    ? [
-        paymentSettings.upi_enabled && 'UPI',
-        paymentSettings.whatsapp_enabled && 'WhatsApp orders',
-        paymentSettings.cod_enabled && 'Cash on delivery',
-      ].filter((method): method is string => Boolean(method))
-    : [];
+  const paymentMethods = [
+    settings.upi_enabled && settings.upi_vpa && 'UPI',
+    settings.whatsapp_enabled && settings.whatsapp_number && 'WhatsApp orders',
+    settings.cod_enabled && 'Cash on delivery',
+  ].filter((method): method is string => Boolean(method));
 
   return (
     <div className="animate-fade-in">

@@ -11,6 +11,7 @@ import {
 } from '@/lib/campaigns';
 import { formatMoney } from '@/lib/adminShared';
 import { EmptyAdmin } from '@/components/EmptyAdmin';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 
 type ProductLite = { id: string; name: string; price: number; sale_price: number | null; mrp: number; is_published: boolean; status: 'active' | 'archived'; product_variants: { stock: number }[] | null };
 
@@ -84,6 +85,7 @@ export function CampaignsAdmin({ products, onRefresh }: { products: ProductLite[
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminCampaign | null>(null);
   const [bannerBusy, setBannerBusy] = useState(false);
   const [pickerFilter, setPickerFilter] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -171,15 +173,22 @@ export function CampaignsAdmin({ products, onRefresh }: { products: ProductLite[
     onRefresh();
   };
 
-  const remove = async (campaign: AdminCampaign) => {
-    if (!window.confirm(`Delete the campaign "${campaign.title}"? This cannot be undone.`)) return;
+  const remove = (campaign: AdminCampaign) => {
+    setDeleteTarget(campaign);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
     setActionError(null);
-    const { error } = await supabase.rpc('admin_delete_campaign', { p_campaign_id: campaign.id });
+    setBusy(true);
+    const { error } = await supabase.rpc('admin_delete_campaign', { p_campaign_id: deleteTarget.id });
+    setBusy(false);
     if (error) {
       setActionError(error.message ?? 'Could not delete the campaign.');
       return;
     }
-    if (draft?.id === campaign.id) setDraft(null);
+    if (draft?.id === deleteTarget.id) setDraft(null);
+    setDeleteTarget(null);
     await load();
     onRefresh();
   };
@@ -356,6 +365,18 @@ export function CampaignsAdmin({ products, onRefresh }: { products: ProductLite[
           <EmptyAdmin text="No festival or offer blocks yet — use “Add a festival or offer block” above to create your first one." />
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={`Delete campaign "${deleteTarget?.title ?? ''}"?`}
+        description="This permanently removes the campaign banner and its product links."
+        confirmLabel="Delete Campaign"
+        tone="danger"
+        busy={busy}
+        errorMessage={actionError}
+        onConfirm={() => void confirmDelete()}
+        onClose={() => !busy && setDeleteTarget(null)}
+      />
     </section>
   );
 }

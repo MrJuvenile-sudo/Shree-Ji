@@ -1,21 +1,14 @@
-export type UpiAppId = 'generic' | 'gpay' | 'phonepe' | 'amazonpay' | 'paytm';
+export type UpiAppId = 'gpay' | 'phonepe' | 'paytm' | 'amazonpay' | 'generic';
 
-export function buildUpiParams(vpa: string, payee: string, amount: number, note: string, tr?: string): URLSearchParams {
+export function buildUpiUri(vpa: string, payee: string, amount: number, tr: string, tn?: string): string {
   const params = new URLSearchParams({
     pa: vpa.trim(),
     pn: payee.trim() || 'SHREEJI',
-    am: amount.toFixed(2),
+    am: String(Math.round(amount)),
     cu: 'INR',
-    tn: note.trim() || 'Order payment',
+    tr: tr.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 35) || `SHJ${Date.now()}`,
   });
-  if (tr?.trim()) {
-    params.set('tr', tr.trim());
-  }
-  return params;
-}
-
-export function buildUpiIntentLink(vpa: string, payee: string, amount: number, note: string, tr?: string): string {
-  const params = buildUpiParams(vpa, payee, amount, note, tr);
+  if (tn?.trim()) params.set('tn', tn.trim().slice(0, 50));
   return `upi://pay?${params.toString()}`;
 }
 
@@ -24,10 +17,11 @@ export function buildUpiAppLink(
   vpa: string,
   payee: string,
   amount: number,
-  note: string,
-  tr?: string
+  tr: string,
+  orderNumber: string
 ): string {
-  const query = buildUpiParams(vpa, payee, amount, note, tr).toString();
+  const generic = buildUpiUri(vpa, payee, amount, tr, `Order ${orderNumber}`);
+  const query = generic.replace(/^upi:\/\/pay\?/, '');
   switch (app) {
     case 'gpay':
       return `tez://upi/pay?${query}`;
@@ -37,8 +31,7 @@ export function buildUpiAppLink(
       return `amazonpay://pay?${query}`;
     case 'paytm':
       return `paytmmp://pay?${query}`;
-    case 'generic':
     default:
-      return `upi://pay?${query}`;
+      return generic;
   }
 }

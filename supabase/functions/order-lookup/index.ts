@@ -4,6 +4,17 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Client-Info, Apikey',
 };
 
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...corsHeaders,
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+    },
+  });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 200, headers: corsHeaders });
@@ -11,61 +22,73 @@ Deno.serve(async (req) => {
 
   try {
     if (req.method !== 'POST') {
-      return new Response(JSON.stringify({ error: 'Method not allowed' }), {
-        status: 405,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return jsonResponse({ error: 'Method not allowed' }, 405);
     }
 
-    const body = await req.json();
-    const token = body?.token;
-    if (!token || typeof token !== 'string' || !/^[0-9a-f-]{36}$/i.test(token)) {
-      return new Response(JSON.stringify({ error: 'Invalid order token' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
+    const body = (await req.json()) as {
+      token?: unknown;
+      order_number?: unknown;
+      phone?: unknown;
+    };
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
-    const res = await fetch(`${supabaseUrl}/rest/v1/rpc/get_order_for_token`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${serviceKey}`,
-        apikey: serviceKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ p_token: token }),
-    });
+    if (typeof body?.token === 'string' && body.token.trim()) {
+      const token = body.token.trim();
+      if (!/^[0-9a-f-]{36}$/i.test(token)) {
+        return jsonResponse({ error: 'Invalid order token' }, 400);
+      }
 
-    if (!res.ok) {
-      return new Response(JSON.stringify({ error: 'Order lookup failed' }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      const res = await fetch(`${supabaseUrl}/rest/v1/rpc/get_order_for_token`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${serviceKey}`,
+          apikey: serviceKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ p_token: token }),
       });
+
+      if (!res.ok) return jsonResponse({ error: 'Order lookup failed' }, 500);
+      const order = await res.json();
+      if (!order) return jsonResponse({ error: 'Order not found' }, 404);
+      return jsonResponse(order, 200);
     }
 
-    const order = await res.json();
-    if (!order) {
-      return new Response(JSON.stringify({ error: 'Order not found' }), {
-        status: 404,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    if (typeof body?.order_number === 'string' && typeof body?.phone === 'string') {
+      const orderNumber = body.order_number.trim();
+      const phone = body.phone.trim();
+      if (!orderNumber || !phone) {
+        return jsonResponse({ error: 'Enter both order number and phone number' }, 400);
+      }
+
+      const res = await fetch(`${supabaseUrl}/rest/v1/rpc/track_order_by_number_phone`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${serviceKey}`,
+          apikey: serviceKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ p_order_number: orderNumber, p_phone: phone }),
       });
+
+      if (!res.ok) {
+        const errPayload = await res.json().catch(() => null);
+        const msg = typeof errPayload?.message === 'string' ? errPayload.message : 'Order lookup failed';
+        const status = msg.toLowerCase().includes('too many') ? 429 : 500;
+        return jsonResponse({ error: msg }, status);
+      }
+      const order = await res.json();
+      if (!order) return jsonResponse({ error: 'Order not found' }, 404);
+      return jsonResponse(order, 200);
     }
 
-    return new Response(JSON.stringify(order), {
-      status: 200,
-      headers: {
-        ...corsHeaders,
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-store, no-cache, must-revalidate',
-      },
-    });
+    return jsonResponse({ error: 'Invalid lookup request' }, 400);
   } catch (err) {
-    return new Response(
-      JSON.stringify({ error: err instanceof Error ? err.message : 'Unexpected error' }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+    return jsonResponse(
+      { error: err instanceof Error ? err.message : 'Unexpected error' },
+      500
     );
   }
 });

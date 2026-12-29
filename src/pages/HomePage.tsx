@@ -6,12 +6,12 @@ import { SectionHeading, DbProductCard, CarouselSkeleton, ErrorState } from '@/c
 import ProductCarousel from '@/components/ProductCarousel';
 import QuickViewModal from '@/components/QuickViewModalDb';
 import { supabase } from '@/lib/supabase';
-import { fetchCategories, fetchProducts, type Category, type Product } from '@/lib/products';
+import { fetchCategories, fetchProducts, imageSrcSet, type Category, type Product } from '@/lib/products';
 import { fetchPublishedVerses, fetchPublishedDivineNames, fetchActiveMedia, createMediaUrl, type Verse, type MediaSlot, type DivineName } from '@/lib/content';
 import { fetchHomepageContent, type HomepageContent } from '@/lib/homepageContent';
 import { fetchActiveCampaigns, campaignBannerUrl, campaignWindowLabel, isCampaignLive, resolveCampaignProducts, type Campaign } from '@/lib/campaigns';
 import { useSeo } from '@/lib/seo';
-import { usePaymentSettings, useSiteSettings } from '@/lib/settings';
+import { useBusinessSettings } from '@/lib/settings';
 import Reveal from '@/components/Reveal';
 
 const COLLECTION_CARDS = [
@@ -49,37 +49,60 @@ export default function HomePage() {
   const [newsletterBusy, setNewsletterBusy] = useState(false);
   const [newsletterDone, setNewsletterDone] = useState(false);
   const [newsletterError, setNewsletterError] = useState<string | null>(null);
-  const settings = useSiteSettings();
-  const paymentSettings = usePaymentSettings();
-  const show = settings?.visibility ?? null;
-  const when = (flag: boolean | undefined, node: React.ReactNode) => (show && !flag ? null : node);
+  const { settings } = useBusinessSettings();
+  const show = settings.section_visibility;
+  const when = (flag: boolean | undefined, node: React.ReactNode) => (show && flag === false ? null : node);
+  const contentReady = homeContent !== null;
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchCategories(), fetchProducts({ limit: 40 }), fetchPublishedVerses(), fetchActiveMedia(), fetchPublishedDivineNames(), fetchHomepageContent(), fetchActiveCampaigns().catch(() => [] as Campaign[])])
-      .then(([cats, all, versesData, mediaData, namesData, contentData, campaignsData]) => {
-        if (cancelled) return;
-        setCategories(cats);
-        setProducts(all);
-        setVerses(versesData);
-        setDivineNames(namesData);
-        setHomeContent(contentData);
-        setCampaigns(campaignsData);
-        const resolved: Partial<Record<MediaSlot, { slot_key: MediaSlot; storage_path: string; alt_text: string }>> = {};
-        for (const asset of Object.values(mediaData)) {
-          const url = createMediaUrl(asset.storage_path);
-          if (url) resolved[asset.slot_key] = { ...asset, storage_path: url };
-        }
-        setMedia(resolved);
-        setMediaLoaded(true);
-      })
-      .catch((e: unknown) => {
-        if (!cancelled) {
-          setError(e instanceof Error ? e.message : 'Could not load products.');
+    const loadHomepage = () => {
+      Promise.all([
+        fetchCategories(),
+        fetchProducts({ limit: 40 }),
+        fetchPublishedVerses(),
+        fetchActiveMedia(),
+        fetchPublishedDivineNames(),
+        fetchHomepageContent(),
+        fetchActiveCampaigns().catch(() => [] as Campaign[]),
+      ])
+        .then(([cats, all, versesData, mediaData, namesData, contentData, campaignsData]) => {
+          if (cancelled) return;
+          setCategories(cats);
+          setProducts(all);
+          setVerses(versesData);
+          setDivineNames(namesData);
+          setHomeContent(contentData);
+          setCampaigns(campaignsData);
+          const resolved: Partial<Record<MediaSlot, { slot_key: MediaSlot; storage_path: string; alt_text: string }>> = {};
+          for (const asset of Object.values(mediaData)) {
+            const url = createMediaUrl(asset.storage_path);
+            if (url) resolved[asset.slot_key] = { ...asset, storage_path: url };
+          }
+          setMedia(resolved);
           setMediaLoaded(true);
-        }
-      });
-    return () => { cancelled = true; };
+        })
+        .catch((e: unknown) => {
+          if (!cancelled) {
+            setError(e instanceof Error ? e.message : 'Could not load products.');
+            setMediaLoaded(true);
+          }
+        });
+    };
+
+    loadHomepage();
+    const onRefresh = () => loadHomepage();
+    window.addEventListener('shreeji:homepage-updated', onRefresh);
+    const channel = supabase
+      .channel('shreeji-home-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'homepage_content' }, onRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'devotional_content' }, onRefresh)
+      .subscribe();
+    return () => {
+      cancelled = true;
+      window.removeEventListener('shreeji:homepage-updated', onRefresh);
+      void supabase.removeChannel(channel);
+    };
   }, []);
 
   const categoryTabs = useMemo(() => [{ id: 'all', label: 'All' }, ...categories.map((c) => ({ id: c.id, label: c.label }))], [categories]);
@@ -123,21 +146,21 @@ export default function HomePage() {
       body: 'Simple, transparent 7-day policy.',
       to: '/returns',
     },
-    ...(paymentSettings?.upi_enabled ? [{
+    ...(settings.upi_enabled && settings.upi_vpa ? [{
       key: 'upi',
       Icon: Smartphone,
       title: 'UPI payment verification',
       body: 'Pay by UPI and share the 12-digit reference.',
       to: '/checkout',
     }] : []),
-    ...(paymentSettings?.whatsapp_enabled ? [{
+    ...(settings.whatsapp_enabled && settings.whatsapp_number ? [{
       key: 'whatsapp',
       Icon: MessageCircle,
       title: 'WhatsApp support',
       body: 'Confirm your order with our team.',
       to: '/contact',
     }] : []),
-    ...(paymentSettings?.cod_enabled ? [{
+    ...(settings.cod_enabled ? [{
       key: 'cod',
       Icon: Banknote,
       title: 'Cash on delivery',
@@ -166,16 +189,19 @@ export default function HomePage() {
 
   return (
     <div className="animate-fade-in">
-      {when(show?.hero, <section className="relative overflow-hidden bg-indigo-800" aria-label="Welcome">
+      {when(show?.hero_section, <section className="relative overflow-hidden bg-indigo-800" aria-label="Welcome">
         <div className="absolute inset-0" aria-hidden="true">
           {(media.home_hero?.storage_path || mediaLoaded) && (
             <img
               src={media.home_hero?.storage_path ?? IMAGES.radhaKrishna}
+              srcSet={imageSrcSet(media.home_hero?.storage_path ?? IMAGES.radhaKrishna, [480, 720, 1080, 1440])}
+              sizes="100vw"
               alt=""
-              width={1600}
-              height={2000}
-              fetchPriority="high"
+              width={1440}
+              height={1800}
+              {...({ fetchpriority: 'high' } as Record<string, string>)}
               loading="eager"
+              decoding="async"
               className="h-full w-full object-cover object-center opacity-40 animate-gentle-zoom"
             />
           )}
@@ -187,29 +213,55 @@ export default function HomePage() {
         <span className="absolute bottom-24 left-[14%] hidden font-devanagari text-2xl text-pink-300/20 animate-soft-pulse lg:block" aria-hidden="true">✦</span>
         <span className="absolute bottom-28 right-[12%] hidden font-devanagari text-3xl text-gold-300/25 animate-soft-pulse lg:block" aria-hidden="true">ॐ</span>
         <div className="container-site relative flex min-h-[68vh] flex-col items-center justify-center py-12 text-center sm:min-h-[82vh] sm:py-16">
-          <p className="font-devanagari text-base text-gold-300 animate-fade-up sm:text-xl">{content.hero.eyebrow ?? '॥ राधे राधे ॥'}</p>
-          <h1 className="mt-3 max-w-3xl text-balance font-heading text-3xl font-bold leading-[1.15] text-ivory-100 animate-fade-up sm:mt-4 sm:text-5xl lg:text-6xl" style={{ animationDelay: '80ms' }}>
-            {content.hero.title ?? (
-              <>
-                Wear Your <span className="bg-gradient-to-r from-gold-300 via-pink-300 to-gold-300 bg-clip-text text-transparent">Devotion</span>
-              </>
-            )}
-          </h1>
-          <span className="divider-gold mt-6 animate-fade-up" style={{ animationDelay: '160ms' }} aria-hidden="true" />
-          <p className="mt-6 max-w-xl text-balance text-base leading-relaxed text-ivory-200/90 animate-fade-up sm:text-lg" style={{ animationDelay: '240ms' }}>{content.hero.subtitle ?? 'Bhakti in every thread. Grace in every design.'}</p>
+          {!contentReady ? (
+            <div className="flex w-full max-w-xl flex-col items-center gap-4" aria-busy="true" aria-label="Loading storefront greeting">
+              <div className="h-5 w-44 animate-pulse rounded-full bg-ivory-100/20" />
+              <div className="h-12 w-72 animate-pulse rounded-lg bg-ivory-100/15 sm:h-14 sm:w-96" />
+              <span className="divider-gold opacity-40" aria-hidden="true" />
+              <div className="h-5 w-64 animate-pulse rounded bg-ivory-100/15" />
+            </div>
+          ) : (
+            <>
+              <p className="min-h-[1.75rem] font-devanagari text-base text-gold-300 animate-fade-up sm:text-xl">
+                {content.hero.eyebrow ?? '॥ राधे राधे ॥'}
+              </p>
+              <h1 className="mt-3 max-w-3xl text-balance font-heading text-3xl font-bold leading-[1.15] text-ivory-100 animate-fade-up sm:mt-4 sm:text-5xl lg:text-6xl" style={{ animationDelay: '80ms' }}>
+                {content.hero.title ?? (
+                  <>
+                    Wear Your <span className="bg-gradient-to-r from-gold-300 via-pink-300 to-gold-300 bg-clip-text text-transparent">Devotion</span>
+                  </>
+                )}
+              </h1>
+              <span className="divider-gold mt-6 animate-fade-up" style={{ animationDelay: '160ms' }} aria-hidden="true" />
+              <p className="mt-6 max-w-xl text-balance text-base leading-relaxed text-ivory-200/90 animate-fade-up sm:text-lg" style={{ animationDelay: '240ms' }}>
+                {content.hero.subtitle ?? 'Bhakti in every thread. Grace in every design.'}
+              </p>
+            </>
+          )}
           <div className="mt-9 flex flex-col gap-3 animate-fade-up sm:flex-row" style={{ animationDelay: '320ms' }}>
             <Link to="/shop" className="btn-gold min-w-[200px]">Shop Collection <ChevronRight className="h-4 w-4" aria-hidden="true" /></Link>
-            <Link to="/collections/vrindavan" className="btn-ghost-light min-w-[200px]">Explore Vrindavan</Link>
+            {vrindavanProducts.length > 0 && (
+              <Link to="/collections/vrindavan" className="btn-ghost-light min-w-[200px]">Explore Vrindavan</Link>
+            )}
           </div>
           <Link to="/customize" className="group mt-6 inline-flex min-h-[44px] items-center gap-2 text-sm font-medium tracking-wide text-gold-300 transition-colors hover:text-ivory-100 animate-fade-up" style={{ animationDelay: '400ms' }}>
             <Sparkles className="h-4 w-4" aria-hidden="true" /> or design your own <span className="transition-transform duration-300 group-hover:translate-x-1" aria-hidden="true">→</span>
           </Link>
-          <p className="mt-10 font-devanagari text-sm text-gold-200/80 animate-fade-up sm:text-base" style={{ animationDelay: '480ms' }}>
-            {verses?.hero_verse?.sanskrit_text ?? 'कर्मण्येवाधिकारस्ते मा फलेषु कदाचन'}
-          </p>
-          <p className="mt-1 text-[0.62rem] uppercase tracking-widest2 text-ivory-200/60 animate-fade-up" style={{ animationDelay: '560ms' }}>
-            {verses?.hero_verse?.source_text ?? 'Bhagavad Gita 2.47'}
-          </p>
+          {verses ? (
+            <>
+              <p className="mt-10 font-devanagari text-sm text-gold-200/80 animate-fade-up sm:text-base" style={{ animationDelay: '480ms' }}>
+                {verses.hero_verse?.sanskrit_text ?? 'कर्मण्येवाधिकारस्ते मा फलेषु कदाचन'}
+              </p>
+              <p className="mt-1 text-[0.62rem] uppercase tracking-widest2 text-ivory-200/60 animate-fade-up" style={{ animationDelay: '560ms' }}>
+                {verses.hero_verse?.source_text ?? 'Bhagavad Gita 2.47'}
+              </p>
+            </>
+          ) : (
+            <div className="mt-10 flex flex-col items-center gap-2" aria-hidden="true">
+              <div className="h-4 w-64 animate-pulse rounded bg-ivory-100/15" />
+              <div className="h-3 w-28 animate-pulse rounded bg-ivory-100/10" />
+            </div>
+          )}
         </div>
       </section>)}
 
@@ -341,7 +393,7 @@ export default function HomePage() {
         </div>
       </section>)}
 
-      {when(show?.style_cards, <section className="container-site py-16 sm:py-24" aria-labelledby="styles-heading">
+      {when(show?.style_section, <section className="container-site py-16 sm:py-24" aria-labelledby="styles-heading">
         <Reveal>
         <SectionHeading eyebrow={content.styleSection?.eyebrow ?? 'Three ways to express it'} title={content.styleSection?.title ?? 'Your devotion has a point of view'} description={content.styleSection?.description ?? 'Different moods, one honest feeling — pick a style and start exploring.'} />
         </Reveal>
@@ -373,7 +425,7 @@ export default function HomePage() {
         </div>
       </section>)}
 
-      {when(show?.trending_vrindavan, <section className="relative overflow-hidden bg-peacock" aria-labelledby="vrindavan-heading">
+      {vrindavanProducts.length > 0 && when(show?.trending_vrindavan, <section className="relative overflow-hidden bg-peacock" aria-labelledby="vrindavan-heading">
         <div className="absolute inset-0 opacity-20" aria-hidden="true">{(media.vrindavan_banner?.storage_path || mediaLoaded) && <img src={media.vrindavan_banner?.storage_path ?? IMAGES.vrindavanArch} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />}</div>
         <div className="absolute inset-0 bg-gradient-to-br from-peacock via-peacock/95 to-indigo-900/95" aria-hidden="true" />
         <div className="container-site relative py-16 sm:py-24">
@@ -402,16 +454,7 @@ export default function HomePage() {
                   </div>
                   <Link to="/collections/vrindavan" className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold uppercase tracking-widest2 text-indigo-700 hover:text-pink-600">See all <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /></Link>
                 </div>
-                {vrindavanProducts.length > 0 ? (
-                  <div className="grid grid-cols-2 gap-4 sm:gap-5 lg:grid-cols-4">{vrindavanProducts.map((product) => <DbProductCard key={product.id} product={product} onQuickView={setQuickView} />)}</div>
-                ) : (
-                  <div className="border border-gold-400/30 bg-cream-200 px-5 py-10 text-center">
-                    <ShieldCheck className="mx-auto h-7 w-7 text-gold-600" aria-hidden="true" />
-                    <p className="mt-4 font-heading text-xl text-indigo-900">The collection is being prepared.</p>
-                    <p className="mt-2 text-sm leading-relaxed text-indigo-600">Browse the full shop while the next Vrindavan pieces are being added.</p>
-                    <Link to="/shop" className="btn-outline mt-5">Browse the shop</Link>
-                  </div>
-                )}
+                <div className="grid grid-cols-2 gap-4 sm:gap-5 lg:grid-cols-4">{vrindavanProducts.map((product) => <DbProductCard key={product.id} product={product} onQuickView={setQuickView} />)}</div>
               </div>
             </Reveal>
           </div>
@@ -441,7 +484,7 @@ export default function HomePage() {
         </div>
       </section>)}
 
-      {when(show?.divine_names, <section className="container-site py-10 sm:py-14" aria-label="Divine names">
+      {when(show?.divine_names_section, <section className="container-site py-10 sm:py-14" aria-label="Divine names">
         <div className="border border-gold-400/40 bg-ivory-100 px-6 py-8 text-center sm:px-10">
             {divineNames.length > 0 ? (
               <div>
@@ -455,6 +498,8 @@ export default function HomePage() {
                   ))}
                 </ul>
               </div>
+            ) : !contentReady ? (
+              <div className="mx-auto h-7 w-36 animate-pulse rounded bg-ivory-300" aria-hidden="true" />
             ) : (
               <p className="font-devanagari text-xl text-indigo-600 sm:text-2xl">॥ राधे राधे ॥</p>
             )}
@@ -465,7 +510,7 @@ export default function HomePage() {
         <div className="container-site"><Reveal><SectionHeading eyebrow={content.whySection.eyebrow ?? 'Why SHREEJI'} title={content.whySection.title ?? 'Honest by design'} description={content.whySection.description ?? 'Facts only. Every detail will be verified before it becomes a promise.'} /></Reveal><div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{content.whyCards.map(({ title, body }, index) => { const ICONS = [Feather, Sparkles, Check, Heart]; const Icon = ICONS[index % ICONS.length]; return <Reveal key={title} delay={index * 90}><div className="card h-full p-6 text-center sm:p-8"><span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-pink-100 text-pink-600"><Icon className="h-5 w-5" aria-hidden="true" /></span><h3 className="mt-4 font-heading text-xl text-indigo-800">{title}</h3><p className="mt-2 text-sm leading-relaxed text-indigo-600">{body}</p></div></Reveal>; })}</div></div>
       </section>)}
 
-      {when(show?.newsletter, <section className="container-site py-16 sm:py-24" aria-labelledby="newsletter-heading"><Reveal><div className="border border-gold-400/50 bg-ivory-100 px-6 py-12 text-center sm:px-12"><p className="eyebrow text-gold-700">{content.newsletter.eyebrow ?? 'Stay connected'}</p><h2 id="newsletter-heading" className="mt-3 font-heading text-4xl font-medium text-indigo-800">{content.newsletter.title ?? 'Devotion, delivered gently.'}</h2><p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-indigo-600">{content.newsletter.description ?? 'New designs and meaningful stories — never noise.'}</p>{newsletterDone ? (<div className="mx-auto mt-8 max-w-md" role="status"><p className="inline-flex items-center gap-2 border border-gold-400/50 bg-cream-200 px-5 py-4 text-sm font-medium text-indigo-800"><CheckCircle2 className="h-5 w-5 text-pink-600" aria-hidden="true" />You are on the list. Dhanyavaad — see you in your inbox.</p></div>) : (<form className="mx-auto mt-8 max-w-md" onSubmit={handleNewsletterSubscribe}><label htmlFor="newsletter-email" className="sr-only">Email address</label><div className="flex flex-col gap-2 sm:flex-row"><input id="newsletter-email" type="email" required value={newsletterEmail} onChange={(e) => setNewsletterEmail(e.target.value)} placeholder="Your email address" className="min-h-[48px] w-full border border-indigo-700/30 bg-cream-200 px-4 text-base text-indigo-800 placeholder:text-indigo-500/70 focus:border-gold-500 focus:outline-none" /><button type="submit" disabled={newsletterBusy} className="btn-primary shrink-0 disabled:cursor-not-allowed disabled:opacity-60">{newsletterBusy ? 'Joining…' : 'Subscribe'}</button></div><label className="mt-4 flex min-h-[44px] items-start gap-3 text-left text-xs leading-relaxed text-indigo-600"><input type="checkbox" checked={newsletterWhatsapp} onChange={(e) => setNewsletterWhatsapp(e.target.checked)} className="mt-0.5 h-4 w-4 accent-indigo-700" />Also send me occasional updates on WhatsApp.</label>{newsletterError && <p className="mt-2 border border-red-300 bg-red-50 px-4 py-3 text-left text-sm text-red-700" role="alert">{newsletterError}</p>}<p className="mt-1 text-left text-[0.68rem] text-indigo-500">{content.newsletter.consent_note ?? 'Your email stays private — unsubscribe anytime in one click.'}</p></form>)}</div></Reveal></section>)}
+      {when(show?.newsletter_section, <section className="container-site py-16 sm:py-24" aria-labelledby="newsletter-heading"><Reveal><div className="border border-gold-400/50 bg-ivory-100 px-6 py-12 text-center sm:px-12"><p className="eyebrow text-gold-700">{content.newsletter.eyebrow ?? 'Stay connected'}</p><h2 id="newsletter-heading" className="mt-3 font-heading text-4xl font-medium text-indigo-800">{content.newsletter.title ?? 'Devotion, delivered gently.'}</h2><p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-indigo-600">{content.newsletter.description ?? 'New designs and meaningful stories — never noise.'}</p>{newsletterDone ? (<div className="mx-auto mt-8 max-w-md" role="status"><p className="inline-flex items-center gap-2 border border-gold-400/50 bg-cream-200 px-5 py-4 text-sm font-medium text-indigo-800"><CheckCircle2 className="h-5 w-5 text-pink-600" aria-hidden="true" />You are on the list. Dhanyavaad — see you in your inbox.</p></div>) : (<form className="mx-auto mt-8 max-w-md" onSubmit={handleNewsletterSubscribe}><label htmlFor="newsletter-email" className="sr-only">Email address</label><div className="flex flex-col gap-2 sm:flex-row"><input id="newsletter-email" type="email" required value={newsletterEmail} onChange={(e) => setNewsletterEmail(e.target.value)} placeholder="Your email address" className="min-h-[48px] w-full border border-indigo-700/30 bg-cream-200 px-4 text-base text-indigo-800 placeholder:text-indigo-500/70 focus:border-gold-500 focus:outline-none" /><button type="submit" disabled={newsletterBusy} className="btn-primary shrink-0 disabled:cursor-not-allowed disabled:opacity-60">{newsletterBusy ? 'Joining…' : 'Subscribe'}</button></div><label className="mt-4 flex min-h-[44px] items-start gap-3 text-left text-xs leading-relaxed text-indigo-600"><input type="checkbox" checked={newsletterWhatsapp} onChange={(e) => setNewsletterWhatsapp(e.target.checked)} className="mt-0.5 h-4 w-4 accent-indigo-700" />Also send me occasional updates on WhatsApp.</label>{newsletterError && <p className="mt-2 border border-red-300 bg-red-50 px-4 py-3 text-left text-sm text-red-700" role="alert">{newsletterError}</p>}<p className="mt-1 text-left text-[0.68rem] text-indigo-500">{content.newsletter.consent_note ?? 'Your email stays private — unsubscribe anytime in one click.'}</p></form>)}</div></Reveal></section>)}
       {quickView && <QuickViewModal product={quickView} onClose={() => setQuickView(null)} />}
     </div>
   );

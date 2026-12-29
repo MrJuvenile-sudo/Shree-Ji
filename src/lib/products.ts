@@ -42,6 +42,9 @@ export interface Product {
   print_method: string | null;
   wash_care: string | null;
   country_of_origin: string;
+  quality_details?: string | null;
+  reviews_enabled?: boolean;
+  related_product_ids?: string[] | null;
   image_url: string;
   hover_image_url: string;
   is_demo: boolean;
@@ -54,6 +57,7 @@ export interface Product {
   categories?: Pick<Category, 'id' | 'slug' | 'label'> | null;
   product_variants?: ProductVariant[] | null;
   product_images?: ProductImage[] | null;
+  product_collections?: { collection_id: string }[] | null;
 }
 
 export interface ProductImage {
@@ -95,6 +99,30 @@ export function productImageUrl(value: string | null | undefined): string {
   if (!value) return '';
   if (/^(https?:)?\/\//i.test(value) || value.startsWith('data:')) return value;
   return createMediaUrl(value);
+}
+
+export function imageSrcSet(
+  resolvedUrl: string | null | undefined,
+  widths: number[] = [320, 480, 720, 960]
+): string | undefined {
+  if (!resolvedUrl) return undefined;
+  try {
+    const parsed = new URL(resolvedUrl);
+    if (!parsed.hostname.includes('images.pexels.com')) return undefined;
+    return widths
+      .map((w) => {
+        const next = new URL(parsed.toString());
+        next.searchParams.set('auto', 'compress');
+        next.searchParams.set('cs', 'tinysrgb');
+        next.searchParams.set('fm', 'webp');
+        next.searchParams.set('w', String(w));
+        next.searchParams.delete('h');
+        return `${next.toString()} ${w}w`;
+      })
+      .join(', ');
+  } catch {
+    return undefined;
+  }
 }
 
 export async function fetchCategories(): Promise<Category[]> {
@@ -212,7 +240,7 @@ export async function fetchProducts(filters: ProductFilters = {}): Promise<Produ
 export async function fetchProductBySlug(slug: string): Promise<Product | null> {
   const { data, error } = await supabase
     .from('products')
-    .select('*, categories:category_id (id, slug, label), product_variants (id, product_id, size, sku, stock)')
+    .select('*, categories:category_id (id, slug, label), product_variants (id, product_id, size, sku, stock), product_collections (collection_id)')
     .eq('slug', slug)
     .eq('is_published', true)
     .eq('status', 'active')
@@ -222,20 +250,75 @@ export async function fetchProductBySlug(slug: string): Promise<Product | null> 
 }
 
 export async function fetchRelatedProducts(
-  categoryId: string,
-  excludeId: string,
+  productOrCategoryId: Product | string,
+  excludeId?: string,
   limit = 8
 ): Promise<Product[]> {
-  const { data, error } = await supabase
-    .from('products')
-    .select('*, categories:category_id (id, slug, label), product_variants (id, product_id, size, sku, stock)')
-    .eq('is_published', true)
-    .eq('status', 'active')
-    .eq('category_id', categoryId)
-    .neq('id', excludeId)
-    .limit(limit);
-  if (error) throw new Error(`Could not load related products: ${error.message}`);
-  return data ?? [];
+  const productObj = typeof productOrCategoryId === 'string' ? null : productOrCategoryId;
+  const selfId = productObj ? productObj.id : (excludeId ?? '');
+  const chosenIds = (productObj?.related_product_ids ?? []).filter((id) => id && id !== selfId);
+
+  // 1. Admin-chosen related products (exclude current and out-of-stock)
+  if (chosenIds.length > 0) {
+    const { data, error } = await supabase
+      .from('products')
+      .select('*, categories:category_id (id, slug, label), product_variants (id, product_id, size, sku, stock)')
+      .in('id', chosenIds)
+      .eq('is_published', true)
+      .eq('status', 'active');
+    if (error) throw new Error(`Could not load related products: ${error.message}`);
+    const byId = new Map<string, Product>();
+    for (const row of (data ?? []) as Product[]) {
+      if (row.id !== selfId && totalStock(row) > 0) {
+        byId.set(row.id, row);
+      }
+    }
+    const ordered = chosenIds.map((id) => byId.get(id)).filter((p): p is Product => Boolean(p));
+    if (ordered.length > 0) return ordered.slice(0, limit);
+  }
+
+  // 2. Fallback: same collection(s) first, then same category; exclude current and out-of-stock
+  const collectionIds = (productObj?.product_collections ?? []).map((c) => c.collection_id).filter(Boolean);
+  const categoryId = productObj ? productObj.category_id : (typeof productOrCategoryId === 'string' ? productOrCategoryId : '');
+  const seen = new Set<string>(selfId ? [selfId] : []);
+  const out: Product[] = [];
+
+  if (collectionIds.length > 0) {
+    const { data: colRows } = await supabase
+      .from('products')
+      .select('*, categories:category_id (id, slug, label), product_variants (id, product_id, size, sku, stock), product_collections!inner(collection_id)')
+      .in('product_collections.collection_id', collectionIds)
+      .eq('is_published', true)
+      .eq('status', 'active')
+      .neq('id', selfId)
+      .limit(limit * 2);
+    for (const row of (colRows ?? []) as Product[]) {
+      if (!seen.has(row.id) && totalStock(row) > 0) {
+        seen.add(row.id);
+        out.push(row);
+      }
+    }
+  }
+
+  if (out.length < limit && categoryId) {
+    const { data, error } = await supabase
+      .from('products')
+      .select('*, categories:category_id (id, slug, label), product_variants (id, product_id, size, sku, stock)')
+      .eq('is_published', true)
+      .eq('status', 'active')
+      .eq('category_id', categoryId)
+      .neq('id', selfId)
+      .limit(limit * 2);
+    if (error) throw new Error(`Could not load related products: ${error.message}`);
+    for (const row of (data ?? []) as Product[]) {
+      if (!seen.has(row.id) && totalStock(row) > 0) {
+        seen.add(row.id);
+        out.push(row);
+      }
+    }
+  }
+
+  return out.slice(0, limit);
 }
 
 export function totalStock(product: Product): number {
@@ -252,6 +335,26 @@ export function isOnSale(product: Product): boolean {
 
 export function effectivePrice(product: Product): number {
   return isOnSale(product) ? (product.sale_price as number) : product.price;
+}
+
+/**
+ * Fetches verified 30-day lowest prior prices from `product_price_history`.
+ * Sale/discount labels should only appear when a prior price strictly > current effective price exists.
+ */
+export async function fetchVerifiedPriorPrices(): Promise<Record<string, number>> {
+  try {
+    const { data, error } = await supabase.rpc('get_verified_prior_30d_prices');
+    if (error || !Array.isArray(data)) return {};
+    const map: Record<string, number> = {};
+    for (const row of data as { product_id?: string; lowest_prior_price?: number }[]) {
+      if (row.product_id && typeof row.lowest_prior_price === 'number') {
+        map[row.product_id] = row.lowest_prior_price;
+      }
+    }
+    return map;
+  } catch {
+    return {};
+  }
 }
 
 export interface VrindavanMenuItem {

@@ -1,7 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, MessageCircle, PackageSearch, Smartphone, XCircle } from 'lucide-react';
-import { usePaymentSettings } from '@/lib/settings';
+import { Check, CheckCircle2, Copy, MessageCircle, PackageSearch, QrCode, Smartphone, XCircle } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { UpiQrCard } from '@/components/UpiQr';
+import { buildUpiAppLink } from '@/lib/upi';
+import { isValidUpiVpa, useBusinessSettings } from '@/lib/settings';
+import { buildWhatsAppChatUrl } from '@/lib/whatsapp';
 import {
   CUSTOM_STATUS_LABELS,
   createCustomArtworkUrl,
@@ -12,11 +16,6 @@ import {
 } from '@/lib/customOrders';
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
-
-function upiIntentLink(vpa: string, payee: string, amount: number, note: string): string {
-  const params = new URLSearchParams({ pa: vpa, pn: payee, am: String(amount), cu: 'INR', tn: note });
-  return `upi://pay?${params.toString()}`;
-}
 
 export default function CustomOrderPage() {
   const [params] = useSearchParams();
@@ -150,16 +149,27 @@ function MoneySummary({ order }: { order: CustomOrder }) {
 }
 
 function PayPanel({ order, token, kind }: { order: CustomOrder; token: string; kind: 'advance' | 'balance' }) {
-  const settings = usePaymentSettings();
+  const { settings } = useBusinessSettings();
   const [reference, setReference] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedOrder, setSavedOrder] = useState<CustomOrder | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const amount = kind === 'advance' ? order.advance_amount : order.quoted_total !== null && order.advance_amount !== null ? order.quoted_total - order.advance_amount : null;
-  const vpa = settings?.upi_vpa ?? '';
-  const payee = settings?.upi_payee_name || 'SHREEJI';
-  const payLink = vpa && amount !== null ? upiIntentLink(vpa, payee, amount, `${order.custom_number} ${kind}`) : null;
+  const vpa = settings.upi_vpa.trim();
+  const payee = settings.upi_payee_name || settings.business_name || 'SHREEJI';
+  const vpaOk = isValidUpiVpa(vpa);
+  const payLink = vpaOk && settings.upi_verified_merchant && amount !== null
+    ? buildUpiAppLink('generic', vpa, payee, amount, `${order.custom_number}${kind}`, order.custom_number)
+    : null;
+  const notifyWaUrl = settings.whatsapp_number
+    ? buildWhatsAppChatUrl(
+        settings.whatsapp_number,
+        `${settings.whatsapp_message_header || '*॥ श्री राधारमणो विजयते ॥*'}\n*SHREEJI | Custom Order ${order.custom_number}*\n\nSubmitted ${kind} UPI UTR for ${amount ? inr(amount) : 'custom order'}.`
+      )
+    : '';
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -177,9 +187,14 @@ function PayPanel({ order, token, kind }: { order: CustomOrder; token: string; k
 
   if (savedOrder) {
     return (
-      <p className="border border-green-700/30 bg-green-50 px-4 py-3 text-sm text-green-700" role="status">
-        Reference received. Our team will verify your {kind} payment shortly.
-      </p>
+      <div className="space-y-3 border border-green-700/30 bg-green-50 px-4 py-3 text-sm text-green-700" role="status">
+        <p>Reference received. Status stays in Pending Verification until our team confirms credit in our bank account.</p>
+        {notifyWaUrl && (
+          <a href={notifyWaUrl} className="inline-flex min-h-[38px] items-center gap-1.5 rounded bg-emerald-600 px-3 text-xs font-bold text-white">
+            <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" /> Notify Team on WhatsApp
+          </a>
+        )}
+      </div>
     );
   }
 
@@ -187,16 +202,46 @@ function PayPanel({ order, token, kind }: { order: CustomOrder; token: string; k
     <div className="border border-gold-400/40 bg-cream-200/60 p-5">
       <h2 className="flex items-center gap-2 font-heading text-xl text-indigo-800">
         <Smartphone className="h-5 w-5 text-gold-600" aria-hidden="true" />
-        {kind === 'advance' ? `Pay the 50% advance${amount !== null ? ` (${inr(amount)})` : ''}` : `Pay the balance${amount !== null ? ` (${inr(amount)})` : ''}`}
+        {kind === 'advance' ? `Pay 50% UPI Advance${amount !== null ? ` (${inr(amount)})` : ''}` : `Pay Remaining Balance Before Dispatch${amount !== null ? ` (${inr(amount)})` : ''}`}
       </h2>
-      <p className="mt-2 text-sm text-indigo-600">
-        Pay {amount !== null ? <span className="font-medium">{inr(amount)}</span> : 'the amount'} to{' '}
-        <span className="font-medium">{vpa || 'our UPI ID (being set up)'}</span> using any UPI app, then enter the 12-digit reference below.
-      </p>
-      {payLink && (
-        <a href={payLink} className="btn-primary mt-3 inline-flex min-h-[44px] items-center gap-2">
-          <Smartphone className="h-4 w-4" aria-hidden="true" /> Open a UPI app to pay
-        </a>
+      <p className="mt-1 text-xs text-indigo-500">Custom pieces are UPI-only (no Cash on Delivery).</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-indigo-700">
+        <span>UPI ID: <strong className="font-mono">{vpa || 'Configuring UPI ID'}</strong> ({payee})</span>
+        {vpaOk && (
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(vpa);
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1800);
+            }}
+            className="inline-flex items-center gap-1 rounded border border-indigo-700/25 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-800"
+          >
+            {copied ? <Check className="h-3 w-3 text-emerald-700" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
+            {copied ? 'Copied' : 'Copy UPI ID'}
+          </button>
+        )}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {vpaOk && amount !== null && (
+          <button
+            type="button"
+            onClick={() => setQrOpen((v) => !v)}
+            className="btn-outline inline-flex min-h-[42px] items-center gap-2 text-xs"
+          >
+            <QrCode className="h-4 w-4" aria-hidden="true" /> {qrOpen ? 'Hide QR Code' : 'Generate UPI QR Code'}
+          </button>
+        )}
+        {payLink && (
+          <a href={payLink} className="btn-primary inline-flex min-h-[42px] items-center gap-2 text-xs">
+            <Smartphone className="h-4 w-4" aria-hidden="true" /> Open Verified UPI App
+          </a>
+        )}
+      </div>
+      {qrOpen && vpaOk && amount !== null && (
+        <div className="mt-4 max-w-xs">
+          <UpiQrCard vpa={vpa} payee={payee} amount={amount} note={`${order.custom_number} ${kind}`} />
+        </div>
       )}
       <form onSubmit={submit} className="mt-4 flex flex-col gap-2 sm:flex-row">
         <label htmlFor={`custom-ref-${kind}`} className="sr-only">12-digit UPI reference</label>
@@ -223,6 +268,7 @@ function ArtworkDecision({ order, token, onSaved }: { order: CustomOrder; token:
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [changesOpen, setChangesOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -234,13 +280,13 @@ function ArtworkDecision({ order, token, onSaved }: { order: CustomOrder; token:
     return () => { cancelled = true; };
   }, [order.artwork_path]);
 
-  const decide = async (accept: boolean) => {
-    if (!accept && !window.confirm('Ask for artwork changes? The team will share a revised design.')) return;
+  const decide = async (accept: boolean, reasonText = '') => {
     setBusy(true);
     setError(null);
     try {
-      const next = await decideCustomArtwork(token, accept, note);
+      const next = await decideCustomArtwork(token, accept, reasonText || note);
       if (next) onSaved(next);
+      setChangesOpen(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save your decision.');
     } finally {
@@ -253,10 +299,8 @@ function ArtworkDecision({ order, token, onSaved }: { order: CustomOrder; token:
       <h2 className="flex items-center gap-2 font-heading text-xl text-indigo-800">
         <MessageCircle className="h-5 w-5 text-gold-600" aria-hidden="true" /> Review your artwork
       </h2>
-      {artworkUrl ? (
+      {artworkUrl && (
         <img src={artworkUrl} alt="Custom artwork mockup" className="mt-3 max-h-80 w-auto border border-gold-400/30" />
-      ) : (
-        <p className="mt-2 text-sm text-indigo-500">The artwork image is being prepared — check back shortly.</p>
       )}
       <textarea
         rows={2}
@@ -267,13 +311,26 @@ function ArtworkDecision({ order, token, onSaved }: { order: CustomOrder; token:
         className="mt-3 w-full border border-indigo-700/30 bg-ivory-100 px-3 py-2 text-sm text-indigo-800 placeholder:text-indigo-400/60 focus:border-gold-400 focus:outline-none"
       />
       <div className="mt-3 flex flex-wrap gap-3">
-        <button onClick={() => decide(true)} disabled={busy} className="btn-primary">
+        <button onClick={() => void decide(true)} disabled={busy} className="btn-primary">
           <CheckCircle2 className="mr-2 inline h-4 w-4" aria-hidden="true" /> Approve — start production
         </button>
-        <button onClick={() => decide(false)} disabled={busy} className="btn-outline">Request changes</button>
+        <button onClick={() => setChangesOpen(true)} disabled={busy} className="btn-outline">Request changes</button>
       </div>
       {error && <p className="mt-2 text-xs text-rust-500" role="alert">{error}</p>}
       {!order.artwork_path && <p className="mt-2 text-xs text-indigo-400"><PackageSearch className="mr-1 inline h-3 w-3" aria-hidden="true" /> You will get one revision round per request.</p>}
+      <ConfirmDialog
+        open={changesOpen}
+        title="Ask for artwork changes?"
+        description="The SHREEJI design team will review your note and prepare a revised preview."
+        confirmLabel="Request Changes"
+        requireReason
+        reasonLabel="What would you like changed?"
+        defaultReason={note}
+        busy={busy}
+        errorMessage={error}
+        onConfirm={(r) => decide(false, r)}
+        onClose={() => !busy && setChangesOpen(false)}
+      />
     </div>
   );
 }

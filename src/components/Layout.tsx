@@ -5,7 +5,7 @@ import Header from '@/components/Header';
 import CartDrawer from '@/components/CartDrawer';
 import { useStore } from '@/lib/store-context';
 import { useAuth } from '@/lib/auth';
-import { usePaymentSettings, useSiteSettings } from '@/lib/settings';
+import { useBusinessSettings } from '@/lib/settings';
 
 const FOOTER_INFO_LINKS = [
   { label: 'Search', to: '/search' },
@@ -92,22 +92,24 @@ function MobileBottomBar() {
 }
 
 function Footer() {
-  const settings = useSiteSettings();
-  const paymentSettings = usePaymentSettings();
-  const contact = settings?.contact ?? {};
+  const { settings } = useBusinessSettings();
   const contactDetails = [
-    ['Email', contact.email],
-    ['Customer care', contact.customer_care],
-    ['Grievance officer', contact.grievance_name ? `${contact.grievance_name}${contact.grievance_details ? ` · ${contact.grievance_details}` : ''}` : contact.grievance_details],
-    ['Registered business name & address', contact.business_name_address],
+    ['Email', settings.support_email],
+    ['Customer care', settings.support_phone],
+    [
+      'Grievance officer',
+      settings.grievance_officer_name
+        ? `${settings.grievance_officer_name}${settings.grievance_officer_contact ? ` · ${settings.grievance_officer_contact}` : ''}`
+        : settings.grievance_officer_contact,
+    ],
+    ['Registered business', [settings.business_name, settings.business_address].filter(Boolean).join(' · ')],
+    ['GSTIN', settings.gstin],
   ].filter((entry): entry is [string, string] => Boolean(entry[1]?.trim()));
-  const paymentMethods = paymentSettings
-    ? [
-        paymentSettings.upi_enabled && 'UPI',
-        paymentSettings.whatsapp_enabled && 'WhatsApp order',
-        paymentSettings.cod_enabled && 'Cash on delivery',
-      ].filter((method): method is string => Boolean(method))
-    : [];
+  const paymentMethods = [
+    settings.upi_enabled && settings.upi_vpa && 'UPI',
+    settings.whatsapp_enabled && settings.whatsapp_number && 'WhatsApp order',
+    settings.cod_enabled && 'Cash on delivery',
+  ].filter((method): method is string => Boolean(method));
 
   return (
     <footer className="mt-20 bg-indigo-900 text-ivory-200 pb-24 md:pb-0" role="contentinfo">
@@ -119,15 +121,15 @@ function Footer() {
         <div>
           <Logo variant="light" className="!items-start" />
           <p className="mt-5 max-w-xs text-sm leading-relaxed text-ivory-200/80">
-            {settings?.tagline ||
+            {settings.footer_tagline ||
               'Bhakti in every thread. Grace in every design. A devotional fashion house inspired by Radha Rani, Shri Krishna and Vrindavan.'}
           </p>
           <div className="mt-6">
-            {settings?.visibility?.footer_social !== false && (
+            {settings.section_visibility.footer_social !== false && (
               <SocialIcons
                 variant="light"
-                links={settings?.social}
-                whatsappNumber={paymentSettings?.whatsapp_number}
+                links={settings.social_links}
+                whatsappNumber={settings.whatsapp_number}
               />
             )}
           </div>
@@ -270,7 +272,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       : 'Checkout';
 
   return (
-    <div className="flex min-h-screen flex-col overflow-x-hidden">
+    <div className="flex min-h-screen flex-col overflow-x-clip">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-70 focus:bg-indigo-900 focus:px-4 focus:py-2 focus:text-ivory-100"
@@ -281,9 +283,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       {isCheckoutOrPay ? (
         <FocusedFlowHeader label={focusedLabel} />
       ) : isInvoice ? null : (
-        <div className={isGuestAuthMobile ? 'hidden lg:block' : undefined}>
-          <Header />
-        </div>
+        <Header hideOnMobile={isGuestAuthMobile} />
       )}
 
       <main

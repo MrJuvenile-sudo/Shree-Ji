@@ -646,7 +646,12 @@ function AuthPanel() {
                 aria-label="SHREEJI Home"
               >
                 <img
-                  src="/Shreeji_Divine_Craft_Logo.png"
+                  src="/Shreeji_Divine_Craft_Logo.webp"
+                  srcSet="/Shreeji_Divine_Craft_Logo-sm.webp 210w, /Shreeji_Divine_Craft_Logo.webp 420w"
+                  sizes="150px"
+                  width={420}
+                  height={210}
+                  decoding="async"
                   alt="SHREEJI — Divine Craft, Timeless Grace"
                   className="h-9 w-auto object-contain"
                 />

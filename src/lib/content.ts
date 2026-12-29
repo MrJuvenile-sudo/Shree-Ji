@@ -152,6 +152,16 @@ export async function uploadDesignImage(file: File): Promise<string> {
   return path;
 }
 
+export async function uploadDesignPreviewBlob(blob: Blob): Promise<string> {
+  const path = `requests/preview-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`;
+  const { error } = await supabase.storage.from('design-requests').upload(path, blob, {
+    contentType: 'image/png',
+    upsert: false,
+  });
+  if (error) throw new Error('The garment preview could not be saved. Please try again.');
+  return path;
+}
+
 export async function createDesignImageUrl(storagePath: string): Promise<string> {
   const { data, error } = await supabase.storage
     .from('design-requests')

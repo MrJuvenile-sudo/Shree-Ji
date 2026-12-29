@@ -11,6 +11,7 @@ import {
   type CartItem,
   type WishlistEntry,
 } from '@/lib/cart';
+import { useBusinessSettings } from '@/lib/settings';
 
 interface StoreContextValue {
   cart: CartItem[];
@@ -111,7 +112,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [wishlist]
   );
 
-  const totals = useMemo(() => cartTotals(cart), [cart]);
+  const { settings } = useBusinessSettings();
+  const totals = useMemo(
+    () =>
+      cartTotals(cart, {
+        shippingFee: settings.shipping_fee,
+        freeShippingThreshold: settings.free_shipping_threshold,
+      }),
+    [cart, settings.shipping_fee, settings.free_shipping_threshold]
+  );
   const count = useMemo(() => cartCount(cart), [cart]);
 
   const value: StoreContextValue = {

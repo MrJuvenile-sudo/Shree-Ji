@@ -2,11 +2,13 @@ import { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { X, Minus, Plus, Trash2, ShoppingBag } from 'lucide-react';
 import { useStore } from '@/lib/store-context';
-import { FREE_SHIPPING_THRESHOLD, FREE_SHIPPING_PROGRESS } from '@/lib/cart';
+import { FREE_SHIPPING_PROGRESS } from '@/lib/cart';
+import { useBusinessSettings } from '@/lib/settings';
 import { productImageUrl } from '@/lib/products';
 
 export default function CartDrawer() {
   const { cart, cartOpen, setCartOpen, updateQuantity, removeFromCart, totals, count } = useStore();
+  const { settings } = useBusinessSettings();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -28,8 +30,9 @@ export default function CartDrawer() {
 
   if (!cartOpen) return null;
 
-  const remaining = FREE_SHIPPING_THRESHOLD - totals.subtotal;
-  const progress = FREE_SHIPPING_PROGRESS(totals.subtotal);
+  const freeThreshold = settings.free_shipping_threshold;
+  const remaining = Math.max(0, freeThreshold - totals.subtotal);
+  const progress = FREE_SHIPPING_PROGRESS(totals.subtotal, freeThreshold);
 
   return (
     <div className="fixed inset-0 z-60">

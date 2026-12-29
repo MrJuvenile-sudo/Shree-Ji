@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
-import { useSiteSettings } from '@/lib/settings';
+import { useBusinessSettings } from '@/lib/settings';
 import type { ReactNode } from 'react';
 
 /* Shared shell for all static information pages. Content is code-managed:
@@ -265,43 +265,47 @@ export function TechSpecsPage() {
 }
 
 export function ShippingPage() {
+  const { settings } = useBusinessSettings();
+  const freeLabel =
+    settings.free_shipping_threshold <= 0
+      ? 'Free Pan-India shipping on all orders.'
+      : `Standard shipping is ₹${settings.shipping_fee.toLocaleString('en-IN')}, with free shipping on orders ₹${settings.free_shipping_threshold.toLocaleString('en-IN')} and above.`;
+  const codRules = settings.cod_enabled
+    ? `Cash on Delivery is enabled${settings.cod_fee > 0 ? ` with a ₹${settings.cod_fee.toLocaleString('en-IN')} COD fee` : ''}${settings.cod_min_total != null ? ` for orders ₹${settings.cod_min_total.toLocaleString('en-IN')}+` : ''}${settings.cod_max_total != null ? ` up to ₹${settings.cod_max_total.toLocaleString('en-IN')}` : ''}.`
+    : 'Cash on Delivery is currently disabled.';
+
   return (
     <PageShell
       title="Shipping"
-      intro="Where we deliver, how your order travels, and what happens at every step after payment."
+      intro="Where we deliver, shipping charges, and how your order travels after confirmation."
     >
       <PageSectionWrapper>
         <section aria-label="Order flow">
           <h2 className="font-heading text-2xl text-indigo-800">How your order moves</h2>
           <span className="mt-2 block h-px w-12 bg-gold-400" aria-hidden="true" />
           <p className="mt-4 text-base leading-relaxed text-indigo-600">
-            Every SHREEJI order passes through a series of visible checkpoints — you can follow each
-            one from the Track Order page:
+            Every SHREEJI order passes through clear checkpoints — you can follow each
+            one from the Track Order page using your order number and phone:
           </p>
           <ul className="mt-4 space-y-2 border-l-2 border-gold-400/50 pl-4">
-            <li className="text-sm leading-relaxed text-indigo-600"><strong className="text-indigo-800">Order placed</strong> — we receive your order and payment details.</li>
-            <li className="text-sm leading-relaxed text-indigo-600"><strong className="text-indigo-800">Payment verification</strong> — we verify your UPI reference or WhatsApp confirmation before printing begins.</li>
-            <li className="text-sm leading-relaxed text-indigo-600"><strong className="text-indigo-800">Printing → packed</strong> — your piece is printed, checked and packed.</li>
-            <li className="text-sm leading-relaxed text-indigo-600"><strong className="text-indigo-800">Shipped → out for delivery → delivered</strong> — courier tracking takes over until the parcel reaches you.</li>
+            <li className="text-sm leading-relaxed text-indigo-600"><strong className="text-indigo-800">Pending</strong> — we receive your order and verify UPI credit or WhatsApp/COD confirmation.</li>
+            <li className="text-sm leading-relaxed text-indigo-600"><strong className="text-indigo-800">Confirmed → Packed</strong> — stock is reserved, quality checked, and packed for dispatch.</li>
+            <li className="text-sm leading-relaxed text-indigo-600"><strong className="text-indigo-800">Shipped → Delivered</strong> — courier tracking takes over until the parcel reaches you.</li>
           </ul>
         </section>
         <section aria-label="Delivery timelines">
           <h2 className="font-heading text-2xl text-indigo-800">Delivery timelines</h2>
           <span className="mt-2 block h-px w-12 bg-gold-400" aria-hidden="true" />
           <p className="mt-4 text-base leading-relaxed text-indigo-600">
-            We print on demand and dispatch after payment verification. Exact dispatch and delivery
-            estimates for your pincode are confirmed on your order confirmation and through our
-            customer care contacts — we only promise what we can control.
+            Orders dispatch promptly after verification. Exact dispatch and delivery
+            updates appear on your tracking page{settings.support_phone ? ` or via customer care at ${settings.support_phone}` : ''}.
           </p>
         </section>
         <section aria-label="Shipping charges">
-          <h2 className="font-heading text-2xl text-indigo-800">Shipping charges</h2>
+          <h2 className="font-heading text-2xl text-indigo-800">Shipping charges &amp; COD</h2>
           <span className="mt-2 block h-px w-12 bg-gold-400" aria-hidden="true" />
-          <p className="mt-4 text-base leading-relaxed text-indigo-600">
-            Shipping charges, if any, are shown clearly at checkout before you confirm the order —
-            there are no hidden fees added later. Cash on delivery eligibility and any minimum order
-            value are also shown at checkout.
-          </p>
+          <p className="mt-4 text-base leading-relaxed text-indigo-600">{freeLabel}</p>
+          <p className="mt-2 text-base leading-relaxed text-indigo-600">{codRules}</p>
         </section>
         <section aria-label="Deliverability">
           <h2 className="font-heading text-2xl text-indigo-800">Where we deliver</h2>
@@ -332,7 +336,7 @@ export function ReturnsPolicyPage() {
             returns in these cases and make them right.
           </p>
           <ul className="mt-4 space-y-2 border-l-2 border-gold-400/50 pl-4">
-            <li className="text-sm leading-relaxed text-indigo-600">Reach out through the contact page or your order tracking link as soon as the parcel arrives.</li>
+            <li className="text-sm leading-relaxed text-indigo-600">Reach out within 7 days of delivery through the contact page or your order tracking link as soon as the parcel arrives.</li>
             <li className="text-sm leading-relaxed text-indigo-600">Keep the piece unworn and unwashed, with its tags and packaging intact.</li>
             <li className="text-sm leading-relaxed text-indigo-600">Share a photo of the issue so we can verify it quickly.</li>
           </ul>
@@ -627,9 +631,15 @@ export function GrievancePage() {
           <h2 className="font-heading text-2xl text-indigo-800">What happens next</h2>
           <span className="mt-2 block h-px w-12 bg-gold-400" aria-hidden="true" />
           <ul className="mt-4 space-y-2 border-l-2 border-gold-400/50 pl-4">
-            <li className="text-sm leading-relaxed text-indigo-600">Your complaint is acknowledged and a copy of the record is shared with you.</li>
-            <li className="text-sm leading-relaxed text-indigo-600">The grievance officer investigates and responds with a resolution or a status update.</li>
-            <li className="text-sm leading-relaxed text-indigo-600">Most grievances are resolved within one month of acknowledgement, with progress updates along the way.</li>
+            <li className="text-sm leading-relaxed text-indigo-600">
+              Your complaint is <strong>acknowledged within 48 hours</strong> and a ticket reference is shared with you.
+            </li>
+            <li className="text-sm leading-relaxed text-indigo-600">
+              The grievance officer investigates and responds with a resolution or a status update.
+            </li>
+            <li className="text-sm leading-relaxed text-indigo-600">
+              Every grievance is <strong>resolved within one month</strong> of receipt, with progress updates along the way.
+            </li>
           </ul>
         </section>
         <section aria-label="Escalation">
@@ -647,12 +657,13 @@ export function GrievancePage() {
 }
 
 function GrievanceOfficerCard() {
-  const settings = useSiteSettings();
-  const contact = settings?.contact ?? {};
+  const { settings } = useBusinessSettings();
   const rows: { label: string; value?: string }[] = [
-    { label: 'Grievance officer', value: contact.grievance_name },
-    { label: 'Contact', value: contact.grievance_details },
-    { label: 'Business address', value: contact.business_name_address },
+    { label: 'Grievance officer', value: settings.grievance_officer_name },
+    { label: 'Contact', value: settings.grievance_officer_contact || settings.support_phone || settings.support_email },
+    { label: 'Business name', value: settings.business_name },
+    { label: 'Business address', value: settings.business_address },
+    { label: 'GSTIN', value: settings.gstin },
   ].filter((row): row is { label: string; value: string } => Boolean(row.value?.trim()));
 
   return (

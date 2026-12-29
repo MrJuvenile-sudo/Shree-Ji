@@ -28,6 +28,7 @@ import {
   ShieldCheck,
   Settings,
   Sparkles,
+  Star,
   Store,
   Tag,
   Tags,
@@ -39,9 +40,19 @@ import {
   X,
 } from 'lucide-react';
 import Logo from '@/components/Logo';
+import { AdminDashboardCharts } from '@/components/AdminDashboardCharts';
+import { AddProductWizard } from '@/components/AddProductWizard';
+import { AdminPosPanel } from '@/components/AdminPosPanel';
 import CustomOrdersAdmin from '@/components/CustomOrdersAdmin';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import {
+  AdminOrdersPanel,
+  AdminPaymentsPanel,
+  BusinessSettingsPanel,
+  type AdminOrderRow,
+} from '@/components/AdminOrdersAndSettings';
 import { useAuth } from '@/lib/auth';
-import { productImageUrl } from '@/lib/products';
+import { normalizeOrderStatus, normalizePaymentStatus } from '@/lib/orderLookup';
 import { usePaymentSettings } from '@/lib/settings';
 import { buildWhatsAppChatUrl } from '@/lib/whatsapp';
 import { supabase } from '@/lib/supabase';
@@ -64,12 +75,9 @@ import {
 } from '@/lib/homepageContent';
 import {
   fetchSiteSettings,
-  fetchPaymentSettings,
   updateSiteSettings,
-  updatePaymentSettings,
   VISIBILITY_LABELS,
   type AnnouncementItem,
-  type PaymentSettings,
   type SectionVisibility,
   type SiteSettings,
 } from '@/lib/settings';
@@ -78,10 +86,43 @@ import { fetchAdminProductImages, uploadProductImage, type Category, type Produc
 import { EmptyAdmin } from '@/components/EmptyAdmin';
 import { CampaignsAdmin } from '@/components/CampaignsAdmin';
 import { NotificationsAdmin } from '@/components/NotificationsAdmin';
+import { ReviewsAdminPanel } from '@/components/ReviewsAdmin';
 
-type AdminRole = 'owner' | 'manager' | 'order_staff';
-type Tab = 'overview' | 'catalogue' | 'categories' | 'collections' | 'homepage' | 'orders' | 'payments' | 'custom' | 'coupons' | 'campaigns' | 'notifications' | 'requests' | 'verses' | 'media' | 'settings' | 'staff';
-type OrderStatus = 'new' | 'payment_verification' | 'confirmed' | 'printing' | 'packed' | 'shipped' | 'out_for_delivery' | 'delivered' | 'cancelled' | 'return_requested' | 'exchanged' | 'refunded';
+type AdminRole = 'super_admin' | 'admin' | 'staff';
+type LegacyOrNewRole = AdminRole | 'owner' | 'manager' | 'order_staff';
+type Tab = 'overview' | 'catalogue' | 'categories' | 'collections' | 'homepage' | 'orders' | 'payments' | 'custom' | 'coupons' | 'campaigns' | 'notifications' | 'reviews' | 'requests' | 'verses' | 'media' | 'settings' | 'staff';
+
+const ASSIGNABLE_MODULES: { id: Tab; label: string }[] = [
+  { id: 'overview', label: 'Dashboard Overview' },
+  { id: 'orders', label: 'Orders' },
+  { id: 'payments', label: 'Payments' },
+  { id: 'custom', label: 'Point of Sale (POS)' },
+  { id: 'catalogue', label: 'Catalogue & Stock' },
+  { id: 'categories', label: 'Categories' },
+  { id: 'collections', label: 'Collections' },
+  { id: 'coupons', label: 'Coupons' },
+  { id: 'campaigns', label: 'Festivals & Offers' },
+  { id: 'reviews', label: 'Reviews' },
+  { id: 'requests', label: 'Design Requests' },
+  { id: 'homepage', label: 'Homepage Editor' },
+  { id: 'verses', label: 'Devotional Content' },
+  { id: 'media', label: 'Media Library' },
+  { id: 'notifications', label: 'Notifications' },
+  { id: 'settings', label: 'Website Settings' },
+];
+
+function normalizeAdminRole(raw: string | null | undefined): AdminRole | null {
+  if (raw === 'owner' || raw === 'super_admin') return 'super_admin';
+  if (raw === 'manager' || raw === 'admin') return 'admin';
+  if (raw === 'order_staff' || raw === 'staff') return 'staff';
+  return null;
+}
+
+function toLegacyRole(role: AdminRole): 'owner' | 'manager' | 'order_staff' {
+  if (role === 'super_admin') return 'owner';
+  if (role === 'admin') return 'manager';
+  return 'order_staff';
+}
 
 type VariantRow = { id: string; size: string; sku: string; stock: number };
 type ProductRow = {
@@ -111,56 +152,16 @@ type ProductRow = {
   print_method: string | null;
   wash_care: string | null;
   country_of_origin: string;
+  quality_details?: string | null;
+  reviews_enabled?: boolean;
+  related_product_ids?: string[] | null;
   product_variants: VariantRow[] | null;
   product_collections: { collection_id: string; show_in_menu: boolean; menu_order: number; is_featured: boolean }[] | null;
 };
 type CollectionRow = { id: string; slug: string; label: string; description: string | null; sort_order: number; is_active: boolean };
 type CategoryRow = Category;
 type StockHistoryRow = { id: string; old_stock: number; new_stock: number; delta: number; reason: string | null; created_at: string };
-type OrderItemRow = {
-  id: string;
-  name: string;
-  size: string;
-  sku: string;
-  image_url: string;
-  price: number;
-  quantity: number;
-};
-type ShipmentEventRow = {
-  id: string;
-  status: string;
-  note: string;
-  occurred_at: string;
-};
-type OrderRow = {
-  id: string;
-  order_number: string;
-  full_name: string;
-  email: string;
-  phone: string;
-  line1: string;
-  line2: string | null;
-  city: string;
-  state: string;
-  pincode: string;
-  subtotal: number;
-  discount: number;
-  shipping: number;
-  total: number;
-  coupon_code: string | null;
-  status: OrderStatus;
-  payment_status: string;
-  payment_method: string;
-  payment_reference: string | null;
-  courier_name: string;
-  tracking_number: string;
-  created_at: string;
-  updated_at: string;
-  order_items?: OrderItemRow[];
-  shipment_events?: ShipmentEventRow[];
-};
-type PaymentOrder = { order_number: string; full_name: string; email: string; payment_method: string; payment_status: string; payment_reference: string | null; status: OrderStatus };
-type PaymentRow = { id: string; order_id: string; amount: number; status: 'created' | 'authorized' | 'captured' | 'failed'; razorpay_payment_id: string; payload: Record<string, unknown> | null; created_at: string; orders: PaymentOrder | null };
+type OrderRow = AdminOrderRow;
 type CouponRow = {
   id: string;
   code: string;
@@ -173,17 +174,28 @@ type DesignRequestRow = {
   id: string;
   product_id: string | null;
   size: string;
+  colour?: string;
   placement: string;
   message: string;
   email: string;
   phone: string;
   image_path: string | null;
+  preview_path?: string | null;
+  original_file_paths?: string[] | null;
+  design_layers?: Record<string, unknown>[] | null;
+  upload_rights_confirmed?: boolean;
   status: 'new' | 'reviewing' | 'approved' | 'rejected' | 'completed';
   internal_note: string;
   created_at: string;
 };
 type MediaRow = { slot_key: MediaSlot; storage_path: string; alt_text: string; is_active: boolean };
-type StaffRow = { user_id: string; email: string; role: AdminRole | 'customer'; created_at: string };
+type StaffRow = {
+  user_id: string;
+  email: string;
+  role: LegacyOrNewRole | 'customer';
+  assigned_modules?: string[];
+  created_at: string;
+};
 type AdminAlertRow = {
   id: string;
   kind: 'out_of_stock' | 'low_stock' | 'new_order' | 'payment_verification' | 'order_update' | 'design_request' | 'website_event';
@@ -206,11 +218,14 @@ type StockAlertVariant = {
   stock: number;
 };
 
-const ORDER_STATUSES: OrderStatus[] = ['new', 'payment_verification', 'confirmed', 'printing', 'packed', 'shipped', 'out_for_delivery', 'delivered', 'cancelled', 'return_requested', 'exchanged', 'refunded'];
 const REQUEST_STATUSES = ['new', 'reviewing', 'approved', 'rejected', 'completed'] as const;
-const ROLE_LABELS: Record<AdminRole, string> = { owner: 'Owner', manager: 'Manager', order_staff: 'Order staff' };
+const ROLE_LABELS: Record<AdminRole, string> = {
+  super_admin: 'Super Admin',
+  admin: 'Admin',
+  staff: 'Staff',
+};
 type NavItem = { tab: Tab; label: string; Icon: typeof LayoutDashboard; show: boolean };
-const TAB_TITLES: Record<Tab, string> = { overview: 'Overview', catalogue: 'Catalogue', categories: 'Categories', collections: 'Collections', homepage: 'Homepage', orders: 'Orders', payments: 'Payments', custom: 'Point of Sale', coupons: 'Coupons', campaigns: 'Festivals & Offers', notifications: 'Notifications', requests: 'Design requests', verses: 'Devotional content', media: 'Media', settings: 'Site settings', staff: 'Staff' };
+const TAB_TITLES: Record<Tab, string> = { overview: 'Overview', catalogue: 'Catalogue', categories: 'Categories', collections: 'Collections', homepage: 'Homepage', orders: 'Orders', payments: 'Payments', custom: 'Point of Sale', coupons: 'Coupons', campaigns: 'Festivals & Offers', notifications: 'Notifications', reviews: 'Reviews', requests: 'Design requests', verses: 'Devotional content', media: 'Media', settings: 'Site settings', staff: 'Staff' };
 
 function friendlyError(error?: { message?: string } | null): string {
   return sharedFriendlyError(error);
@@ -223,6 +238,7 @@ function formatMoney(value: number): string {
 export default function AdminPage() {
   const { user, loading: authLoading, signOut } = useAuth();
   const [role, setRole] = useState<AdminRole | null>(null);
+  const [assignedModules, setAssignedModules] = useState<string[]>([]);
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState(false);
 
@@ -233,17 +249,34 @@ export default function AdminPage() {
     }
     let cancelled = false;
     setProfileLoading(true);
-    supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .maybeSingle()
-      .then(({ data, error }) => {
+    Promise.resolve(supabase.rpc('admin_get_my_access'))
+      .then(async (rpcRes) => {
         if (cancelled) return;
-        const nextRole = data?.role as AdminRole | undefined;
-        setRole(nextRole === 'owner' || nextRole === 'manager' || nextRole === 'order_staff' ? nextRole : null);
+        const rows = Array.isArray(rpcRes.data) ? rpcRes.data : [];
+        const first = rows[0] as { role?: string; assigned_modules?: string[] } | undefined;
+        if (!rpcRes.error && first?.role) {
+          setRole(normalizeAdminRole(first.role));
+          setAssignedModules(Array.isArray(first.assigned_modules) ? first.assigned_modules : ['orders']);
+          setProfileError(false);
+          setProfileLoading(false);
+          return;
+        }
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', user.id)
+          .maybeSingle();
+        if (cancelled) return;
+        setRole(normalizeAdminRole((data as { role?: string } | null)?.role));
+        setAssignedModules(['orders', 'payments', 'pos', 'reviews', 'requests']);
         setProfileError(Boolean(error));
         setProfileLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setProfileError(true);
+          setProfileLoading(false);
+        }
       });
     return () => {
       cancelled = true;
@@ -254,7 +287,7 @@ export default function AdminPage() {
   if (!user) return <AdminAuth />;
   if (profileError || !role) return <AdminDenied email={user.email ?? ''} onSignOut={signOut} />;
 
-  return <AdminWorkspace role={role} email={user.email ?? ''} onSignOut={signOut} />;
+  return <AdminWorkspace role={role} assignedModules={assignedModules} email={user.email ?? ''} onSignOut={signOut} />;
 }
 
 function AdminLoading() {
@@ -365,9 +398,38 @@ function getTimeGreeting(date: Date = new Date()): string {
   return 'Good night';
 }
 
-function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: string; onSignOut: () => Promise<void> }) {
+function AdminWorkspace({
+  role,
+  assignedModules,
+  email,
+  onSignOut,
+}: {
+  role: AdminRole;
+  assignedModules: string[];
+  email: string;
+  onSignOut: () => Promise<void>;
+}) {
   const paymentSettings = usePaymentSettings();
-  const [tab, setTab] = useState<Tab>('overview');
+  const isSuperAdmin = role === 'super_admin';
+  const isAdminOrSuper = role === 'super_admin' || role === 'admin';
+  const hasModuleAccess = useCallback(
+    (mod: Tab) => {
+      if (mod === 'staff') return isAdminOrSuper;
+      if (isAdminOrSuper) return true;
+      const mapped = mod === 'custom' ? 'pos' : mod;
+      return assignedModules.includes(mapped) || (mod === 'overview' && assignedModules.length > 0);
+    },
+    [isAdminOrSuper, assignedModules]
+  );
+
+  const [tab, setTab] = useState<Tab>(() => {
+    if (isAdminOrSuper) return 'overview';
+    if (assignedModules.includes('overview')) return 'overview';
+    const firstAssigned = ASSIGNABLE_MODULES.find((m) =>
+      assignedModules.includes(m.id === 'custom' ? 'pos' : m.id)
+    );
+    return firstAssigned?.id ?? 'orders';
+  });
   const [now, setNow] = useState(() => new Date());
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [categories, setCategories] = useState<CategoryRow[]>([]);
@@ -375,6 +437,7 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [coupons, setCoupons] = useState<CouponRow[]>([]);
   const [requests, setRequests] = useState<DesignRequestRow[]>([]);
+  const [pendingReviewsCount, setPendingReviewsCount] = useState(0);
   const [verses, setVerses] = useState<Verse[]>([]);
   const [divineNames, setDivineNames] = useState<DivineName[]>([]);
   const [media, setMedia] = useState<MediaRow[]>([]);
@@ -415,10 +478,11 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
     return () => window.removeEventListener('mousedown', onOutside);
   }, [alertsOpen]);
 
-  const canManageCatalogue = role === 'owner' || role === 'manager';
-  const canManageOrders = true;
-  const canManageContent = canManageCatalogue;
-  const isOwner = role === 'owner';
+  const canManageCatalogue = hasModuleAccess('catalogue');
+  const canManageOrders = hasModuleAccess('orders');
+  const canManageContent = hasModuleAccess('homepage') || hasModuleAccess('verses') || hasModuleAccess('media') || hasModuleAccess('settings');
+  const isOwner = isSuperAdmin;
+  const canManageStaff = isAdminOrSuper;
 
   const loadData = useCallback(async (opts?: { silent?: boolean }) => {
     const silent = opts?.silent ?? false;
@@ -431,13 +495,13 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
         supabase
           .from('orders')
           .select(
-            'id, order_number, full_name, email, phone, line1, line2, city, state, pincode, subtotal, discount, shipping, total, coupon_code, status, payment_status, payment_method, payment_reference, courier_name, tracking_number, created_at, updated_at, order_items(id, name, size, sku, image_url, price, quantity), shipment_events(id, status, note, occurred_at)'
+            'id, guest_token, order_number, full_name, email, phone, line1, line2, city, state, pincode, subtotal, discount, shipping, cod_fee, total, coupon_code, status, payment_status, payment_method, payment_reference, payment_rejection_reason, shown_upi_vpa, shown_upi_payee, expires_at, stock_reserved, stock_released, is_test, courier_name, tracking_number, created_at, updated_at, order_items(id, name, size, sku, image_url, price, quantity), shipment_events(id, status, note, occurred_at)'
           )
           .order('created_at', { ascending: false })
           .limit(100),
         supabase
           .from('design_requests')
-          .select('id, product_id, size, placement, message, email, phone, image_path, status, internal_note, created_at')
+          .select('id, product_id, size, colour, placement, message, email, phone, image_path, preview_path, original_file_paths, design_layers, upload_rights_confirmed, status, internal_note, created_at')
           .order('created_at', { ascending: false })
           .limit(50),
         supabase
@@ -475,15 +539,23 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
           .catch(() => setDivineNames([]));
       }
 
-      if (isOwner) {
+      if (hasModuleAccess('reviews')) {
+        supabase
+          .from('product_reviews')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'pending')
+          .then(({ count }) => setPendingReviewsCount(count ?? 0));
+      }
+
+      if (canManageStaff) {
         const { data: staffData, error: staffError } = await supabase.rpc('admin_list_staff');
         if (staffError) throw new Error('staff failed');
         setStaff((staffData ?? []) as StaffRow[]);
       }
 
-      if (canManageCatalogue) {
+      if (canManageCatalogue || hasModuleAccess('custom')) {
         const [productResult, categoryResult, couponResult, collectionResult] = await Promise.all([
-          supabase.from('products').select('id, name, slug, price, mrp, sale_price, sale_starts_at, sale_ends_at, is_published, vrindavan_collection, colours, status, audience, theme_line, description, design_story, shloka_text, shloka_transliteration, shloka_translation, shloka_source, fabric, gsm, fit, print_method, wash_care, country_of_origin, product_variants(id, size, sku, stock), product_collections(collection_id, show_in_menu, menu_order, is_featured)').order('created_at', { ascending: false }).limit(100),
+          supabase.from('products').select('id, name, slug, image_url, price, mrp, sale_price, sale_starts_at, sale_ends_at, is_published, vrindavan_collection, colours, status, audience, theme_line, description, design_story, shloka_text, shloka_transliteration, shloka_translation, shloka_source, fabric, gsm, fit, print_method, wash_care, country_of_origin, quality_details, reviews_enabled, related_product_ids, product_variants(id, size, sku, stock), product_collections(collection_id, show_in_menu, menu_order, is_featured)').order('created_at', { ascending: false }).limit(100),
           supabase.from('categories').select('*').order('sort_order'),
           supabase.from('coupons').select('id, code, kind, value, min_order_value, is_active').order('created_at', { ascending: false }),
           supabase.from('collections').select('id, slug, label, description, sort_order, is_active').order('sort_order'),
@@ -499,7 +571,7 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [canManageCatalogue, canManageContent, isOwner]);
+  }, [canManageCatalogue, canManageContent, canManageStaff, hasModuleAccess]);
 
   useEffect(() => {
     loadData();
@@ -628,15 +700,20 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
   };
 
   const totals = {
-    revenue: orders.filter((order) => order.payment_status === 'paid').reduce((sum, order) => sum + order.total, 0),
+    revenue: orders
+      .filter((order) => normalizePaymentStatus(order.payment_status) === 'paid')
+      .reduce((sum, order) => sum + order.total, 0),
     orders: orders.length,
-    pending: orders.filter((order) => order.status !== 'delivered' && order.status !== 'cancelled' && order.status !== 'refunded').length,
+    pending: orders.filter((order) => {
+      const s = normalizeOrderStatus(order.status);
+      return s !== 'delivered' && s !== 'cancelled' && s !== 'returned';
+    }).length,
     lowStock: lowStockCount,
     outOfStock: outOfStockCount,
   };
 
   const pendingVerificationCount = orders.filter(
-    (order) => order.payment_status === 'pending' && (order.payment_method === 'upi' || order.payment_method === 'whatsapp')
+    (order) => normalizePaymentStatus(order.payment_status) === 'pending_verification'
   ).length;
   const greeting = getTimeGreeting(now);
   const formattedNow = now.toLocaleString('en-IN', {
@@ -650,31 +727,32 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
   const refresh = () => loadData({ silent: true });
 
   const navGroups: { heading: string; items: NavItem[] }[] = useMemo(() => [
-    { heading: '', items: [{ tab: 'overview', label: 'Overview', Icon: LayoutDashboard, show: true }] },
+    { heading: '', items: [{ tab: 'overview', label: 'Overview', Icon: LayoutDashboard, show: hasModuleAccess('overview') }] },
     { heading: 'Catalogue', items: [
-      { tab: 'catalogue', label: 'Catalogue', Icon: Boxes, show: canManageCatalogue },
-      { tab: 'categories', label: 'Categories', Icon: Tags, show: canManageCatalogue },
-      { tab: 'collections', label: 'Collections', Icon: LayoutGrid, show: canManageCatalogue },
-      { tab: 'coupons', label: 'Coupons', Icon: Tag, show: canManageCatalogue },
-      { tab: 'campaigns', label: 'Festivals & Offers', Icon: PartyPopper, show: canManageCatalogue },
+      { tab: 'catalogue', label: 'Catalogue', Icon: Boxes, show: hasModuleAccess('catalogue') },
+      { tab: 'categories', label: 'Categories', Icon: Tags, show: hasModuleAccess('categories') },
+      { tab: 'collections', label: 'Collections', Icon: LayoutGrid, show: hasModuleAccess('collections') },
+      { tab: 'coupons', label: 'Coupons', Icon: Tag, show: hasModuleAccess('coupons') },
+      { tab: 'campaigns', label: 'Festivals & Offers', Icon: PartyPopper, show: hasModuleAccess('campaigns') },
+      { tab: 'reviews', label: 'Reviews', Icon: Star, show: hasModuleAccess('reviews') },
     ] },
     { heading: 'Orders', items: [
-      { tab: 'orders', label: 'Orders', Icon: ClipboardList, show: canManageOrders },
-      { tab: 'payments', label: 'Payments', Icon: Wallet, show: canManageOrders },
-      { tab: 'custom', label: 'Point of Sale', Icon: Wand2, show: canManageOrders },
+      { tab: 'orders', label: 'Orders', Icon: ClipboardList, show: hasModuleAccess('orders') },
+      { tab: 'payments', label: 'Payments', Icon: Wallet, show: hasModuleAccess('payments') },
+      { tab: 'custom', label: 'Point of Sale', Icon: Wand2, show: hasModuleAccess('custom') },
     ] },
     { heading: 'Website', items: [
-      { tab: 'homepage', label: 'Homepage', Icon: Home, show: canManageContent },
-      { tab: 'verses', label: 'Devotional content', Icon: BookOpen, show: canManageContent },
-      { tab: 'media', label: 'Media', Icon: ImageIcon, show: canManageContent },
-      { tab: 'requests', label: 'Design requests', Icon: Sparkles, show: true },
+      { tab: 'homepage', label: 'Homepage', Icon: Home, show: hasModuleAccess('homepage') },
+      { tab: 'verses', label: 'Devotional content', Icon: BookOpen, show: hasModuleAccess('verses') },
+      { tab: 'media', label: 'Media', Icon: ImageIcon, show: hasModuleAccess('media') },
+      { tab: 'requests', label: 'Design requests', Icon: Sparkles, show: hasModuleAccess('requests') },
     ] },
     { heading: 'System', items: [
-      { tab: 'notifications', label: 'Notifications', Icon: BellRing, show: canManageContent },
-      { tab: 'settings', label: 'Site settings', Icon: Settings, show: canManageContent },
-      { tab: 'staff', label: 'Staff', Icon: Users, show: isOwner },
+      { tab: 'notifications', label: 'Notifications', Icon: BellRing, show: hasModuleAccess('notifications') },
+      { tab: 'settings', label: 'Site settings', Icon: Settings, show: hasModuleAccess('settings') },
+      { tab: 'staff', label: 'Staff', Icon: Users, show: canManageStaff },
     ] },
-  ], [canManageCatalogue, canManageOrders, canManageContent, isOwner]);
+  ], [hasModuleAccess, canManageStaff]);
 
   const trimmedAdminQ = adminSearch.trim().toLowerCase();
   const universalResults = useMemo(() => {
@@ -1167,16 +1245,18 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
           {error && <p className="mb-6 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">{error}</p>}
           {loading ? (
             <AdminSkeleton />
+          ) : !hasModuleAccess(tab) ? (
+            <EmptyAdmin text="You do not have access to this module. Ask an Admin or Super Admin to assign it." />
           ) : tab === 'overview' ? (
             <Overview
-              totals={totals}
-              products={products}
               orders={orders}
+              products={products}
               stockAlerts={stockAlerts}
+              pendingRequestsCount={requests.filter((r) => r.status === 'new' || r.status === 'reviewing').length}
+              pendingReviewsCount={pendingReviewsCount}
               effectiveOwnerWhatsapp={effectiveOwnerWhatsapp}
               stockWhatsAppMessage={stockWhatsAppMessage}
               onNavigate={(t, opts) => jumpToTab(t, opts)}
-              pendingVerifyCount={pendingVerificationCount}
               canManageCatalogue={canManageCatalogue}
             />
           ) : tab === 'catalogue' ? (
@@ -1191,7 +1271,7 @@ function AdminWorkspace({ role, email, onSignOut }: { role: AdminRole; email: st
               effectiveOwnerWhatsapp={effectiveOwnerWhatsapp}
               stockWhatsAppMessage={stockWhatsAppMessage}
             />
-          ) : tab === 'categories' ? <CategoriesAdmin categories={categories} onRefresh={refresh} /> : tab === 'collections' ? <CollectionsAdmin collections={collections} onRefresh={refresh} /> : tab === 'homepage' ? <HomepageAdmin canEdit={canManageContent} /> : tab === 'orders' ? <Orders orders={orders} onRefresh={refresh} canDelete={isOwner} focusedOrderId={focusedOrderId} /> : tab === 'payments' ? <PaymentsAdmin canEdit={canManageCatalogue} onOpenOrders={() => jumpToTab('orders')} /> : tab === 'custom' ? <CustomOrdersAdmin role={role} /> : tab === 'coupons' ? <Coupons coupons={coupons} onRefresh={refresh} /> : tab === 'campaigns' ? <CampaignsAdmin products={products} onRefresh={refresh} /> : tab === 'notifications' ? <NotificationsAdmin /> : tab === 'verses' ? <VersesAdmin verses={verses} divineNames={divineNames} onRefresh={refresh} /> : tab === 'media' ? <MediaAdmin media={media} onRefresh={refresh} /> : tab === 'settings' ? <SiteSettingsAdmin /> : tab === 'staff' ? <StaffAdmin staff={staff} onRefresh={refresh} /> : <DesignRequests requests={requests} onRefresh={refresh} />}
+          ) : tab === 'categories' ? <CategoriesAdmin categories={categories} onRefresh={refresh} /> : tab === 'collections' ? <CollectionsAdmin collections={collections} onRefresh={refresh} /> : tab === 'homepage' ? <HomepageAdmin canEdit={canManageContent} /> : tab === 'orders' ? <AdminOrdersPanel orders={orders} onRefresh={refresh} canDelete={isSuperAdmin} focusedOrderId={focusedOrderId} /> : tab === 'payments' ? <AdminPaymentsPanel canEdit={canManageOrders} isSuperAdmin={isSuperAdmin} onOpenOrders={() => jumpToTab('orders')} /> : tab === 'custom' ? <AdminPosPanel products={products} orders={orders} onCompleted={refresh} /> : tab === 'coupons' ? <Coupons coupons={coupons} onRefresh={refresh} /> : tab === 'campaigns' ? <CampaignsAdmin products={products} onRefresh={refresh} /> : tab === 'notifications' ? <NotificationsAdmin /> : tab === 'reviews' ? <ReviewsAdminPanel products={products} canToggle={canManageCatalogue} onRefreshCatalogue={refresh} /> : tab === 'verses' ? <VersesAdmin verses={verses} divineNames={divineNames} onRefresh={refresh} /> : tab === 'media' ? <MediaAdmin media={media} onRefresh={refresh} /> : tab === 'settings' ? <SiteSettingsAdmin canEdit={canManageContent} isSuperAdmin={isSuperAdmin} /> : tab === 'staff' ? <StaffAdmin staff={staff} currentRole={role} onRefresh={refresh} /> : <DesignRequests requests={requests} products={products} onRefresh={refresh} legacyRole={toLegacyRole(role)} />}
         </main>
       </div>
     </div>
@@ -1376,7 +1456,9 @@ function buildTrend(orders: OrderRow[]): { date: string; label: string; revenue:
     day.setHours(0, 0, 0, 0);
     day.setDate(day.getDate() - offset);
     const key = day.toISOString().slice(0, 10);
-    const matching = orders.filter((order) => order.payment_status === 'paid' && order.created_at.slice(0, 10) === key);
+    const matching = orders.filter(
+      (order) => normalizePaymentStatus(order.payment_status) === 'paid' && order.created_at.slice(0, 10) === key
+    );
     days.push({
       date: formatter.format(day),
       label: formatter.format(day).split(' ')[0],
@@ -1392,205 +1474,46 @@ function AdminSkeleton() {
 }
 
 function Overview({
-  totals,
-  products,
   orders,
+  products,
   stockAlerts,
+  pendingRequestsCount,
+  pendingReviewsCount,
   effectiveOwnerWhatsapp,
   stockWhatsAppMessage,
   onNavigate,
-  pendingVerifyCount,
   canManageCatalogue,
 }: {
-  totals: { revenue: number; orders: number; pending: number; lowStock: number; outOfStock: number };
-  products: ProductRow[];
   orders: OrderRow[];
+  products: ProductRow[];
   stockAlerts: StockAlertVariant[];
+  pendingRequestsCount: number;
+  pendingReviewsCount: number;
   effectiveOwnerWhatsapp: string;
   stockWhatsAppMessage: string;
   onNavigate: (tab: Tab, opts?: { orderId?: string; productId?: string; stockFilter?: 'all' | 'out' | 'low' }) => void;
-  pendingVerifyCount: number;
   canManageCatalogue: boolean;
 }) {
-  const trend = useMemo(() => buildTrend(orders), [orders]);
-  const peak = Math.max(1, ...trend.map((day) => day.revenue));
-  const cards = [
-    { label: 'Paid revenue', value: formatMoney(totals.revenue), sub: 'Verified collections', Icon: PackageCheck, target: 'payments' as Tab, stockFilter: undefined },
-    { label: 'Total orders', value: totals.orders.toString(), sub: 'All time orders', Icon: ClipboardList, target: 'orders' as Tab, stockFilter: undefined },
-    { label: 'Needs fulfilment', value: totals.pending.toString(), sub: 'Active pipeline', Icon: Boxes, target: 'orders' as Tab, stockFilter: undefined },
-    {
-      label: 'Stock alerts',
-      value: `${totals.outOfStock + totals.lowStock}`,
-      sub: `${totals.outOfStock} out · ${totals.lowStock} low`,
-      Icon: totals.outOfStock > 0 ? PackageX : ShieldCheck,
-      target: (canManageCatalogue ? 'catalogue' : 'overview') as Tab,
-      stockFilter: (totals.outOfStock > 0 ? 'out' : totals.lowStock > 0 ? 'low' : 'all') as 'all' | 'out' | 'low',
-    },
-  ];
   return (
     <div className="space-y-6">
-      {/* Urgent Out-of-Stock / Low-Stock Strip */}
-      {stockAlerts.length > 0 && (
-        <section
-          aria-label="Urgent inventory alerts"
-          className={`rounded-xl border p-4 shadow-sm sm:p-5 ${
-            totals.outOfStock > 0
-              ? 'border-rose-300 bg-rose-50/90'
-              : 'border-amber-300 bg-amber-50/90'
-          }`}
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <span
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                  totals.outOfStock > 0 ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white'
-                }`}
-              >
-                {totals.outOfStock > 0 ? (
-                  <PackageX className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-                )}
-              </span>
-              <div>
-                <h2 className="font-heading text-base font-bold text-slate-900 sm:text-lg">
-                  {totals.outOfStock > 0
-                    ? `${totals.outOfStock} size${totals.outOfStock === 1 ? '' : 's'} Out of Stock${totals.lowStock > 0 ? ` · ${totals.lowStock} running low` : ''}`
-                    : `${totals.lowStock} size${totals.lowStock === 1 ? '' : 's'} running low on stock (≤ 10 left)`}
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-700">
-                  Restock depleted sizes or alert the owner immediately on WhatsApp.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {effectiveOwnerWhatsapp && stockWhatsAppMessage && (
-                <a
-                  href={buildWhatsAppChatUrl(effectiveOwnerWhatsapp, stockWhatsAppMessage)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700"
-                >
-                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                  WhatsApp Stock Alert
-                </a>
-              )}
-              {canManageCatalogue && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate('catalogue', { stockFilter: totals.outOfStock > 0 ? 'out' : 'low' })}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-                >
-                  Restock Now <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </div>
+      <AdminDashboardCharts
+        orders={orders}
+        products={products}
+        stockAlerts={stockAlerts}
+        pendingRequestsCount={pendingRequestsCount}
+        pendingReviewsCount={pendingReviewsCount}
+        effectiveOwnerWhatsapp={effectiveOwnerWhatsapp}
+        stockWhatsAppMessage={stockWhatsAppMessage}
+        canManageCatalogue={canManageCatalogue}
+        onNavigate={(t, opts) => onNavigate(t, opts)}
+      />
 
-          <div className="mt-3 flex flex-wrap gap-2">
-            {stockAlerts.slice(0, 8).map((v) => (
-              <button
-                key={v.variantId}
-                type="button"
-                onClick={() => canManageCatalogue && onNavigate('catalogue', { productId: v.productId, stockFilter: v.stock === 0 ? 'out' : 'low' })}
-                className={`inline-flex items-center gap-1.5 rounded-full border bg-white px-3 py-1 text-xs font-semibold transition-colors ${
-                  v.stock === 0
-                    ? 'border-rose-300 text-rose-700 hover:bg-rose-100'
-                    : 'border-amber-300 text-amber-800 hover:bg-amber-100'
-                }`}
-              >
-                <span>{v.productName} · {v.size}</span>
-                <span className={`rounded-full px-1.5 py-0.2 text-[0.65rem] font-bold ${v.stock === 0 ? 'bg-rose-600 text-white' : 'bg-amber-200 text-amber-950'}`}>
-                  {v.stock === 0 ? '0' : v.stock}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* KPI Cards */}
-      <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(({ label, value, sub, Icon, target, stockFilter }) => (
-          <button
-            key={label}
-            type="button"
-            onClick={() => onNavigate(target, stockFilter ? { stockFilter } : undefined)}
-            className={`rounded-xl border bg-white p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 ${
-              label === 'Stock alerts' && totals.outOfStock > 0
-                ? 'border-rose-300 hover:border-rose-500'
-                : 'border-slate-200 hover:border-[#64152F]/40'
-            }`}
-          >
-            <Icon className={`h-5 w-5 ${label === 'Stock alerts' && totals.outOfStock > 0 ? 'text-rose-600' : 'text-[#64152F]'}`} aria-hidden="true" />
-            <p className="mt-3 text-[0.7rem] font-bold uppercase tracking-wider text-slate-500">{label}</p>
-            <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-slate-900 sm:text-3xl">{value}</p>
-            <p className="mt-0.5 text-[0.7rem] text-slate-500">{sub}</p>
-          </button>
-        ))}
-      </div>
-
-      {/* Quick Action Shortcuts */}
-      <section aria-label="Quick actions" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <button
-          type="button"
-          onClick={() => onNavigate('orders')}
-          className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-left shadow-sm transition-colors hover:border-[#64152F]/40 hover:bg-slate-50"
-        >
-          <span>
-            <span className="block text-sm font-semibold text-slate-900">Manage Orders</span>
-            <span className="block text-xs text-slate-500">
-              {pendingVerifyCount > 0 ? `${pendingVerifyCount} awaiting verification` : 'View & update order status'}
-            </span>
-          </span>
-          <ArrowRight className="h-4 w-4 shrink-0 text-[#64152F]" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigate('payments')}
-          className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-left shadow-sm transition-colors hover:border-[#64152F]/40 hover:bg-slate-50"
-        >
-          <span>
-            <span className="block text-sm font-semibold text-slate-900">Payment Settings</span>
-            <span className="block text-xs text-slate-500">UPI, WhatsApp &amp; COD controls</span>
-          </span>
-          <ArrowRight className="h-4 w-4 shrink-0 text-[#64152F]" aria-hidden="true" />
-        </button>
-        {canManageCatalogue && (
-          <>
-            <button
-              type="button"
-              onClick={() => onNavigate('catalogue')}
-              className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-left shadow-sm transition-colors hover:border-[#64152F]/40 hover:bg-slate-50"
-            >
-              <span>
-                <span className="block text-sm font-semibold text-slate-900">Product Catalogue</span>
-                <span className="block text-xs text-slate-500">{products.length} product{products.length === 1 ? '' : 's'} in store</span>
-              </span>
-              <ArrowRight className="h-4 w-4 shrink-0 text-[#64152F]" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('campaigns')}
-              className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-left shadow-sm transition-colors hover:border-[#64152F]/40 hover:bg-slate-50"
-            >
-              <span>
-                <span className="block text-sm font-semibold text-slate-900">Festivals &amp; Offers</span>
-                <span className="block text-xs text-slate-500">Manage sale banners</span>
-              </span>
-              <ArrowRight className="h-4 w-4 shrink-0 text-[#64152F]" aria-hidden="true" />
-            </button>
-          </>
-        )}
-      </section>
-
-      {/* Recent Orders Snapshot */}
       {orders.length > 0 && (
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-heading text-lg font-bold text-slate-900">Latest Orders</h2>
-              <p className="text-xs text-slate-500">Most recent customer orders</p>
+              <p className="text-xs text-slate-500">Online, WhatsApp, COD &amp; POS orders in one stream</p>
             </div>
             <button type="button" onClick={() => onNavigate('orders')} className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100">
               Open Orders <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1598,10 +1521,15 @@ function Overview({
           </div>
           <div className="mt-4 divide-y divide-slate-100">
             {orders.slice(0, 5).map((o) => (
-              <div key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+              <button
+                key={o.id}
+                type="button"
+                onClick={() => onNavigate('orders', { orderId: o.id })}
+                className="flex w-full flex-wrap items-center justify-between gap-2 py-3 text-left text-sm hover:bg-slate-50 px-2 rounded"
+              >
                 <div>
                   <span className="font-semibold text-slate-900">{o.order_number}</span>
-                  <span className="ml-2 text-xs text-slate-500">· {o.full_name}</span>
+                  <span className="ml-2 text-xs text-slate-500">· {o.full_name} · {o.payment_method.toUpperCase()}</span>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wider text-slate-700">
@@ -1609,44 +1537,12 @@ function Overview({
                   </span>
                   <span className="font-bold tabular-nums text-slate-900">{formatMoney(o.total)}</span>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         </section>
       )}
-    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="font-heading text-lg font-bold text-slate-900">Last 14 days</h2><p className="text-xs text-slate-500">Paid revenue and order count per day</p></div>
-      <div className="mt-5 flex items-end gap-1.5 sm:gap-2.5" role="img" aria-label="Daily paid revenue for the last 14 days">
-        {trend.map((day) => {
-          const height = Math.max(2, Math.round((day.revenue / peak) * 96));
-          return (
-            <div key={day.date} className="flex min-w-0 flex-1 flex-col items-center gap-1">
-              <div className="flex w-full items-end justify-center" style={{ height: 112 }}>
-                {day.count > 0 ? (
-                  <div
-                    className="w-full rounded-t bg-[#64152F] transition-colors hover:bg-gold-500"
-                    style={{ height }}
-                    title={`${day.date}: ${formatMoney(day.revenue)} from ${day.count} paid order${day.count === 1 ? '' : 's'}`}
-                  />
-                ) : (
-                  <div className="h-0.5 w-full bg-slate-200" title={`${day.date}: no paid orders`} />
-                )}
-              </div>
-              <span className="text-[0.6rem] text-slate-400">{day.label}</span>
-            </div>
-          );
-        })}
-      </div>
-      {trend.every((day) => day.count === 0) && <p className="mt-3 text-xs italic text-slate-500">No paid orders in this window yet — bars appear as payments are verified.</p>}
-    </section>
-    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-      <h2 className="font-heading text-lg font-bold text-slate-900">Catalogue pulse</h2>
-      <div className="mt-4 grid gap-3 text-sm text-slate-600 sm:grid-cols-2">
-        <p className="flex justify-between rounded-lg border border-slate-100 bg-slate-50 p-3.5"><span>Published products</span><strong className="tabular-nums text-slate-900">{products.filter((product) => product.is_published).length}</strong></p>
-        <p className="flex justify-between rounded-lg border border-slate-100 bg-slate-50 p-3.5"><span>Out-of-stock sizes</span><strong className="tabular-nums text-slate-900">{products.flatMap((product) => product.product_variants ?? []).filter((variant) => variant.stock === 0).length}</strong></p>
-      </div>
-    </section>
-  </div>
+    </div>
   );
 }
 
@@ -1673,13 +1569,13 @@ function Catalogue({
 }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(focusedProductId ?? null);
+  const [confirmDeleteProduct, setConfirmDeleteProduct] = useState<ProductRow | null>(null);
 
   useEffect(() => {
     if (focusedProductId) setExpandedId(focusedProductId);
   }, [focusedProductId]);
 
-  const deleteProduct = async (product: ProductRow) => {
-    if (!window.confirm(`Permanently delete "${product.name}" with all its sizes and stock? This cannot be undone.`)) return;
+  const executeDeleteProduct = async (product: ProductRow) => {
     setActionError(null);
     const { error } = await supabase.rpc('admin_delete_product', { p_product_id: product.id });
     if (error) {
@@ -1755,16 +1651,28 @@ function Catalogue({
       </div>
 
       {actionError && <p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600" role="alert">{actionError}</p>}
-      <NewProductForm categories={categories} onCreated={onRefresh} />
+      <AddProductWizard categories={categories} onCreated={onRefresh} />
       <div className="space-y-3">
         {visibleProducts.map((product) =>
           expandedId === product.id ? (
-            <ProductEditor key={product.id} product={product} collections={collections} onSaved={onRefresh} onDelete={() => deleteProduct(product)} onCollapse={() => setExpandedId(null)} />
+            <ProductEditor key={product.id} product={product} allProducts={products} collections={collections} onSaved={onRefresh} onDelete={() => setConfirmDeleteProduct(product)} onCollapse={() => setExpandedId(null)} />
           ) : (
             <ProductSummary key={product.id} product={product} onEdit={() => setExpandedId(product.id)} />
           )
         )}
       </div>
+      <ConfirmDialog
+        open={Boolean(confirmDeleteProduct)}
+        title="Delete product?"
+        description={confirmDeleteProduct ? `Permanently delete "${confirmDeleteProduct.name}" with all its sizes and stock? This cannot be undone.` : ''}
+        confirmLabel="Delete product"
+        tone="danger"
+        onClose={() => setConfirmDeleteProduct(null)}
+        onConfirm={async () => {
+          if (confirmDeleteProduct) await executeDeleteProduct(confirmDeleteProduct);
+          setConfirmDeleteProduct(null);
+        }}
+      />
       {visibleProducts.length === 0 && (
         <EmptyAdmin
           text={
@@ -1843,6 +1751,7 @@ function NewProductForm({ categories, onCreated }: { categories: CategoryRow[]; 
   const [printMethod, setPrintMethod] = useState('');
   const [washCare, setWashCare] = useState('');
   const [country, setCountry] = useState('India');
+  const [qualityDetails, setQualityDetails] = useState('');
   const [stock, setStock] = useState<Record<string, string>>({ S: '', M: '', L: '', XL: '' });
   const [pendingImages, setPendingImages] = useState<{ storage_path: string; alt_text: string }[]>([]);
   const [imageBusy, setImageBusy] = useState(false);
@@ -1897,11 +1806,12 @@ function NewProductForm({ categories, onCreated }: { categories: CategoryRow[]; 
       p_print_method: printMethod.trim(),
       p_wash_care: washCare.trim(),
       p_country_of_origin: country.trim(),
+      p_quality_details: qualityDetails.trim(),
     });
     setBusy(false);
     if (error || !data) { setMessage(friendlyError(error)); return; }
     setMessage('Product created — find it below (marked Unpublished). Its photos are saved with it; tick Published and Save when you are ready to go live.');
-    setName(''); setPrice(''); setMrp(''); setThemeLine(''); setDescription(''); setVrindavan(false); setStock({ S: '', M: '', L: '', XL: '' }); setPendingImages([]); setColours([]); setColourDraft(''); setAudience('unisex'); setDesignStory(''); setShlokaText(''); setShlokaTranslit(''); setShlokaTranslation(''); setShlokaSource(''); setFabric(''); setGsm(''); setFit(''); setPrintMethod(''); setWashCare(''); setCountry('India');
+    setName(''); setPrice(''); setMrp(''); setThemeLine(''); setDescription(''); setVrindavan(false); setStock({ S: '', M: '', L: '', XL: '' }); setPendingImages([]); setColours([]); setColourDraft(''); setAudience('unisex'); setDesignStory(''); setShlokaText(''); setShlokaTranslit(''); setShlokaTranslation(''); setShlokaSource(''); setFabric(''); setGsm(''); setFit(''); setPrintMethod(''); setWashCare(''); setCountry('India'); setQualityDetails('');
     onCreated();
   };
 
@@ -1949,6 +1859,7 @@ function NewProductForm({ categories, onCreated }: { categories: CategoryRow[]; 
           <label className="text-xs font-medium text-indigo-600">Print method<input maxLength={120} value={printMethod} onChange={(e) => setPrintMethod(e.target.value)} placeholder="DTG" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-ivory-100 px-3 text-sm text-indigo-900" /></label>
           <label className="text-xs font-medium text-indigo-600">Wash care<input maxLength={300} value={washCare} onChange={(e) => setWashCare(e.target.value)} placeholder="Machine wash cold, inside out" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-ivory-100 px-3 text-sm text-indigo-900" /></label>
           <label className="text-xs font-medium text-indigo-600">Country of origin<input maxLength={80} value={country} onChange={(e) => setCountry(e.target.value)} placeholder="India" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-ivory-100 px-3 text-sm text-indigo-900" /></label>
+          <label className="text-xs font-medium text-indigo-600 sm:col-span-2 lg:col-span-3">Quality &amp; Craftsmanship details<textarea rows={2} maxLength={1000} value={qualityDetails} onChange={(e) => setQualityDetails(e.target.value)} placeholder="Pre-shrunk combed cotton, double-stitched seams, fade-resistant devotional ink" className="mt-1 w-full border border-indigo-700/20 bg-ivory-100 px-3 py-2 text-sm text-indigo-900" /></label>
         </div>
       </details>
       <div className="mt-4">
@@ -1987,7 +1898,7 @@ function NewProductForm({ categories, onCreated }: { categories: CategoryRow[]; 
   );
 }
 
-function ProductEditor({ product, collections, onSaved, onDelete, onCollapse }: { product: ProductRow; collections: CollectionRow[]; onSaved: () => void; onDelete: () => void; onCollapse: () => void }) {
+function ProductEditor({ product, allProducts, collections, onSaved, onDelete, onCollapse }: { product: ProductRow; allProducts: ProductRow[]; collections: CollectionRow[]; onSaved: () => void; onDelete: () => void; onCollapse: () => void }) {
   const [name, setName] = useState(product.name);
   const [price, setPrice] = useState(String(product.price));
   const [mrp, setMrp] = useState(String(product.mrp));
@@ -2009,6 +1920,8 @@ function ProductEditor({ product, collections, onSaved, onDelete, onCollapse }: 
   const [themeLine, setThemeLine] = useState(product.theme_line ?? '');
   const [description, setDescription] = useState(product.description ?? '');
   const [designStory, setDesignStory] = useState(product.design_story ?? '');
+  const [qualityDetails, setQualityDetails] = useState(product.quality_details ?? '');
+  const [relatedIds, setRelatedIds] = useState<string[]>(product.related_product_ids ?? []);
   const [shlokaText, setShlokaText] = useState(product.shloka_text ?? '');
   const [shlokaTranslit, setShlokaTranslit] = useState(product.shloka_transliteration ?? '');
   const [shlokaTranslation, setShlokaTranslation] = useState(product.shloka_translation ?? '');
@@ -2020,6 +1933,7 @@ function ProductEditor({ product, collections, onSaved, onDelete, onCollapse }: 
   const [washCare, setWashCare] = useState(product.wash_care ?? '');
   const [country, setCountry] = useState(product.country_of_origin || 'India');
   const [collectionMessage, setCollectionMessage] = useState<string | null>(null);
+  const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
   const archived = product.status === 'archived';
 
   const addColour = () => {
@@ -2052,6 +1966,8 @@ function ProductEditor({ product, collections, onSaved, onDelete, onCollapse }: 
       p_print_method: printMethod,
       p_wash_care: washCare,
       p_country_of_origin: country,
+      p_quality_details: qualityDetails,
+      p_related_product_ids: relatedIds,
     });
     if (error) { setMessage(friendlyError(error)); setBusy(false); return; }
     const menuResult = await supabase.rpc('admin_update_vrindavan_menu', { p_product_id: product.id, p_show_in_menu: showInMenu, p_menu_order: Number(menuOrder || 0), p_is_featured: isFeatured });
@@ -2074,14 +1990,21 @@ function ProductEditor({ product, collections, onSaved, onDelete, onCollapse }: 
     setBusy(false);
   };
 
-  const toggleArchive = async () => {
-    const archiving = !archived;
-    if (archiving && !window.confirm('Archive this product? It disappears from the store but all order history stays safe. You can restore it any time.')) return;
+  const executeArchiveToggle = async (archiving: boolean) => {
     setBusy(true); setMessage(null);
     const { error } = await supabase.rpc('admin_archive_product', { p_product_id: product.id, p_archive: archiving });
     setMessage(error ? friendlyError() : archiving ? 'Archived' : 'Restored');
     if (!error) onSaved();
     setBusy(false);
+  };
+
+  const toggleArchive = async () => {
+    const archiving = !archived;
+    if (archiving) {
+      setConfirmArchiveOpen(true);
+      return;
+    }
+    await executeArchiveToggle(false);
   };
 
   const saveCollections = async () => {
@@ -2139,8 +2062,34 @@ function ProductEditor({ product, collections, onSaved, onDelete, onCollapse }: 
           <label className="text-xs font-medium text-indigo-600">Print method<input maxLength={120} value={printMethod} onChange={(event) => setPrintMethod(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
           <label className="text-xs font-medium text-indigo-600">Wash care<input maxLength={300} value={washCare} onChange={(event) => setWashCare(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
           <label className="text-xs font-medium text-indigo-600">Country of origin<input maxLength={80} value={country} onChange={(event) => setCountry(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
+          <label className="text-xs font-medium text-indigo-600 sm:col-span-2">Quality &amp; Craftsmanship details<textarea rows={2} maxLength={1000} value={qualityDetails} onChange={(event) => setQualityDetails(event.target.value)} className="mt-1 w-full border border-indigo-700/20 bg-cream-200 px-3 py-2 text-sm text-indigo-900" /></label>
         </div>
       </details>
+      {allProducts.filter((p) => p.id !== product.id && p.status !== 'archived').length > 0 && (
+        <div className="mt-4 border-t border-gold-400/20 pt-4">
+          <p className="text-xs font-medium uppercase tracking-widest2 text-indigo-500">Related products (optional)</p>
+          <p className="mt-1 text-xs text-indigo-500">Pick products to show under “You may also like”. Leave empty to auto-match by collection/category.</p>
+          <div className="mt-2 flex flex-wrap gap-3">
+            {allProducts
+              .filter((p) => p.id !== product.id && p.status !== 'archived')
+              .map((other) => (
+                <label key={other.id} className="flex items-center gap-2 text-xs text-indigo-700">
+                  <input
+                    type="checkbox"
+                    checked={relatedIds.includes(other.id)}
+                    onChange={(event) =>
+                      setRelatedIds((prev) =>
+                        event.target.checked ? [...prev, other.id] : prev.filter((id) => id !== other.id)
+                      )
+                    }
+                    className="accent-indigo-700"
+                  />
+                  {other.name}
+                </label>
+              ))}
+          </div>
+        </div>
+      )}
       {collections.length > 0 && (
         <div className="mt-4 border-t border-gold-400/20 pt-4">
           <p className="text-xs font-medium uppercase tracking-widest2 text-indigo-500">Collections</p>
@@ -2152,13 +2101,14 @@ function ProductEditor({ product, collections, onSaved, onDelete, onCollapse }: 
         </div>
       )}
       <ProductGalleryEditor productId={product.id} productName={product.name} />
-      {message && <p className={`mt-3 text-xs ${message === 'Saved' || message === 'Sale saved' || message === 'Sale removed' || message === 'Archived' || message === 'Restored' ? 'text-green-700' : 'text-rust-600'}`} role="status">{message}</p>}<div className="mt-5 grid gap-2 border-t border-gold-400/20 pt-4 sm:grid-cols-2 lg:grid-cols-4">{(product.product_variants ?? []).map((variant) => <VariantEditor key={variant.id} variant={variant} onSaved={onSaved} />)}</div></article>;
+      {message && <p className={`mt-3 text-xs ${message === 'Saved' || message === 'Sale saved' || message === 'Sale removed' || message === 'Archived' || message === 'Restored' ? 'text-green-700' : 'text-rust-600'}`} role="status">{message}</p>}<div className="mt-5 grid gap-2 border-t border-gold-400/20 pt-4 sm:grid-cols-2 lg:grid-cols-4">{(product.product_variants ?? []).map((variant) => <VariantEditor key={variant.id} variant={variant} onSaved={onSaved} />)}</div><ConfirmDialog open={confirmArchiveOpen} title="Archive this product?" description="It disappears from the store but all order history stays safe. You can restore it any time." confirmLabel="Archive product" tone="danger" onClose={() => setConfirmArchiveOpen(false)} onConfirm={async () => { setConfirmArchiveOpen(false); await executeArchiveToggle(true); }} /></article>;
 }
 
 function ProductGalleryEditor({ productId, productName }: { productId: string; productName: string }) {
   const [images, setImages] = useState<ProductImage[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmRemoveIdx, setConfirmRemoveIdx] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -2198,7 +2148,10 @@ function ProductGalleryEditor({ productId, productName }: { productId: string; p
   };
 
   const removeImage = (index: number) => {
-    if (!window.confirm('Remove this photo from the product?')) return;
+    setConfirmRemoveIdx(index);
+  };
+
+  const confirmRemoveImage = (index: number) => {
     const current = (images ?? []).map((image) => ({ storage_path: image.storage_path, alt_text: image.alt_text }));
     current.splice(index, 1);
     persist(current);
@@ -2246,6 +2199,18 @@ function ProductGalleryEditor({ productId, productName }: { productId: string; p
         </>
       )}
       {message && <p className={`mt-2 text-xs ${message === 'Images saved' ? 'text-green-700' : 'text-rust-600'}`} role="status">{message}</p>}
+      <ConfirmDialog
+        open={confirmRemoveIdx !== null}
+        title="Remove photo?"
+        description="Remove this photo from the product gallery?"
+        confirmLabel="Remove photo"
+        tone="danger"
+        onClose={() => setConfirmRemoveIdx(null)}
+        onConfirm={async () => {
+          if (confirmRemoveIdx !== null) confirmRemoveImage(confirmRemoveIdx);
+          setConfirmRemoveIdx(null);
+        }}
+      />
     </div>
   );
 }
@@ -2317,6 +2282,7 @@ function CollectionsAdmin({ collections, onRefresh }: { collections: CollectionR
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmDeleteCollection, setConfirmDeleteCollection] = useState<CollectionRow | null>(null);
   const create = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true); setMessage(null);
@@ -2332,7 +2298,9 @@ function CollectionsAdmin({ collections, onRefresh }: { collections: CollectionR
     if (error) setMessage(friendlyError()); else onRefresh();
   };
   const remove = async (collection: CollectionRow) => {
-    if (!window.confirm(`Delete the "${collection.label}" collection? This only works when no products are linked to it.`)) return;
+    setConfirmDeleteCollection(collection);
+  };
+  const executeDeleteCollection = async (collection: CollectionRow) => {
     setBusy(true); setMessage(null);
     const { error } = await supabase.rpc('admin_delete_collection', { p_collection_id: collection.id });
     setBusy(false);
@@ -2342,6 +2310,18 @@ function CollectionsAdmin({ collections, onRefresh }: { collections: CollectionR
   return <section className="space-y-6"><p className="max-w-3xl text-sm text-indigo-600">Collections group products in the shop menu. The Vrindavan collection drives the navbar menu; each product's position and featured flag is set on its row in the Catalogue tab.</p>
     <form onSubmit={create} className="border border-gold-400/30 bg-ivory-100 p-5"><h2 className="font-heading text-2xl">Create a collection</h2><div className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_1.5fr_auto] sm:items-end"><label className="text-xs font-medium text-indigo-600">Name<input required minLength={2} maxLength={60} value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Festive 2026" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label><label className="text-xs font-medium text-indigo-600">URL slug<input required value={slug} onChange={(event) => setSlug(event.target.value)} placeholder="festive-2026" pattern="[a-z0-9-]+" title="Lowercase letters, numbers and dashes" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label><label className="text-xs font-medium text-indigo-600">Description (optional)<input maxLength={300} value={description} onChange={(event) => setDescription(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label><button disabled={busy} className="btn-primary">{busy ? 'Creating…' : 'Create'}</button></div>{message && <p className="mt-3 text-xs text-indigo-600" role="status">{message}</p>}</form>
     <div className="grid gap-4 sm:grid-cols-2">{collections.map((collection) => <div key={collection.id} className="border border-gold-400/30 bg-ivory-100 p-5"><div className="flex items-start justify-between gap-3"><div><p className="font-heading text-xl text-indigo-900">{collection.label}</p><p className="mt-1 text-xs text-indigo-500">/{collection.slug}{collection.slug === 'vrindavan' ? ' · navbar menu' : ''}</p>{collection.description && <p className="mt-2 text-sm text-indigo-600">{collection.description}</p>}</div><span className={`border px-3 py-1 text-xs font-medium ${collection.is_active ? 'border-green-700/30 text-green-700' : 'border-indigo-700/20 text-indigo-500'}`}>{collection.is_active ? 'Active' : 'Hidden'}</span></div><div className="mt-4 flex gap-2"><button onClick={() => toggleActive(collection)} disabled={busy} className="btn-outline text-xs">{collection.is_active ? 'Hide from store' : 'Show in store'}</button>{collection.slug !== 'vrindavan' && <button onClick={() => remove(collection)} disabled={busy} className="min-h-[40px] border border-rust-200 px-3 text-xs text-rust-600 hover:bg-rust-50">Delete</button>}</div></div>)}{collections.length === 0 && <EmptyAdmin text="No collections yet." />}</div>
+    <ConfirmDialog
+      open={Boolean(confirmDeleteCollection)}
+      title="Delete collection?"
+      description={confirmDeleteCollection ? `Delete the "${confirmDeleteCollection.label}" collection? This only works when no products are linked to it.` : ''}
+      confirmLabel="Delete collection"
+      tone="danger"
+      onClose={() => setConfirmDeleteCollection(null)}
+      onConfirm={async () => {
+        if (confirmDeleteCollection) await executeDeleteCollection(confirmDeleteCollection);
+        setConfirmDeleteCollection(null);
+      }}
+    />
   </section>;
 }
 
@@ -2421,545 +2401,6 @@ function CategoriesAdmin({ categories, onRefresh }: { categories: CategoryRow[];
   );
 }
 
-const ORDER_FILTERS = [
-  { id: 'all', label: 'All' },
-  { id: 'pending', label: 'Pending' },
-  { id: 'processing', label: 'Processing' },
-  { id: 'completed', label: 'Completed' },
-  { id: 'cancelled', label: 'Cancelled' },
-] as const;
-
-type OrderFilter = (typeof ORDER_FILTERS)[number]['id'];
-
-function orderMatchesFilter(order: OrderRow, filter: OrderFilter): boolean {
-  switch (filter) {
-    case 'pending':
-      return order.status === 'new' || order.status === 'payment_verification';
-    case 'processing':
-      return order.status === 'confirmed' || order.status === 'printing' || order.status === 'packed' || order.status === 'shipped' || order.status === 'out_for_delivery' || order.status === 'return_requested' || order.status === 'exchanged';
-    case 'completed':
-      return order.status === 'delivered' || order.status === 'refunded';
-    case 'cancelled':
-      return order.status === 'cancelled';
-    case 'all':
-      return true;
-  }
-}
-
-function Orders({ orders, onRefresh, canDelete, focusedOrderId }: { orders: OrderRow[]; onRefresh: () => void; canDelete: boolean; focusedOrderId?: string | null }) {
-  const [filter, setFilter] = useState<OrderFilter>('all');
-  const [query, setQuery] = useState('');
-  const q = query.trim().toLowerCase();
-
-  useEffect(() => {
-    if (focusedOrderId) setFilter('all');
-  }, [focusedOrderId]);
-
-  const visible = orders.filter((order) => {
-    if (!orderMatchesFilter(order, filter)) return false;
-    if (!q) return true;
-    return (
-      order.order_number.toLowerCase().includes(q) ||
-      order.full_name.toLowerCase().includes(q) ||
-      (order.email ?? '').toLowerCase().includes(q) ||
-      (order.phone ?? '').toLowerCase().includes(q) ||
-      (order.city ?? '').toLowerCase().includes(q) ||
-      (order.payment_reference ?? '').toLowerCase().includes(q) ||
-      (order.tracking_number ?? '').toLowerCase().includes(q) ||
-      (order.courier_name ?? '').toLowerCase().includes(q)
-    );
-  });
-
-  const pendingCount = orders.filter((o) => orderMatchesFilter(o, 'pending')).length;
-  const processingCount = orders.filter((o) => orderMatchesFilter(o, 'processing')).length;
-  const paidRevenue = orders.filter((o) => o.payment_status === 'paid').reduce((sum, o) => sum + o.total, 0);
-
-  return (
-    <section className="space-y-5">
-      {/* Clickable Summary KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <button type="button" onClick={() => setFilter('all')} className="rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition-colors hover:border-[#64152F]/40">
-          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-slate-500">Total Orders</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-slate-900">{orders.length}</p>
-        </button>
-        <button type="button" onClick={() => setFilter('pending')} className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-left shadow-sm transition-colors hover:border-amber-400">
-          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-amber-800">Needs Action</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-amber-900">{pendingCount}</p>
-        </button>
-        <button type="button" onClick={() => setFilter('processing')} className="rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition-colors hover:border-[#64152F]/40">
-          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-slate-500">In Progress</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-slate-900">{processingCount}</p>
-        </button>
-        <button type="button" onClick={() => setFilter('completed')} className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-left shadow-sm transition-colors hover:border-emerald-400">
-          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-emerald-800">Paid Revenue</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-emerald-900">{formatMoney(paidRevenue)}</p>
-        </button>
-      </div>
-
-      {/* Minimalistic Filter Bar + Search */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Filter orders by stage">
-          {ORDER_FILTERS.map((item) => {
-            const count = orders.filter((order) => orderMatchesFilter(order, item.id)).length;
-            const active = filter === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setFilter(item.id)}
-                aria-pressed={active}
-                className={`min-h-[36px] shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? 'border-[#64152F] bg-[#64152F] text-white shadow-sm'
-                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
-                }`}
-              >
-                {item.label} ({count})
-              </button>
-            );
-          })}
-        </div>
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter order #, name, UTR…"
-            aria-label="Filter orders"
-            className="min-h-[38px] w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#64152F] focus:bg-white focus:outline-none"
-          />
-        </div>
-      </div>
-
-      <div className="space-y-3">
-        {visible.map((order) => (
-          <OrderEditor
-            key={order.id}
-            order={order}
-            onSaved={onRefresh}
-            canDelete={canDelete}
-            defaultExpanded={focusedOrderId === order.id}
-          />
-        ))}
-      </div>
-      {visible.length === 0 && (
-        <EmptyAdmin text={q ? 'No orders match your search.' : filter === 'all' ? 'No orders are available yet.' : `No ${filter} orders right now.`} />
-      )}
-    </section>
-  );
-}
-
-const QUICK_NEXT_STAGES: { status: OrderStatus; label: string }[] = [
-  { status: 'confirmed', label: 'Confirmed' },
-  { status: 'printing', label: 'Printing' },
-  { status: 'packed', label: 'Packed' },
-  { status: 'shipped', label: 'Shipped' },
-  { status: 'out_for_delivery', label: 'Out for Delivery' },
-  { status: 'delivered', label: 'Delivered' },
-];
-
-function OrderEditor({
-  order,
-  onSaved,
-  canDelete,
-  defaultExpanded = false,
-}: {
-  order: OrderRow;
-  onSaved: () => void;
-  canDelete: boolean;
-  defaultExpanded?: boolean;
-}) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
-  const [status, setStatus] = useState<OrderStatus>(order.status);
-  const [note, setNote] = useState('');
-  const [courierName, setCourierName] = useState(order.courier_name ?? '');
-  const [trackingNumber, setTrackingNumber] = useState(order.tracking_number ?? '');
-  const [busy, setBusy] = useState(false);
-  const [verifyBusy, setVerifyBusy] = useState<'approve' | 'reject' | null>(null);
-  const [verifyError, setVerifyError] = useState<string | null>(null);
-  const [savedBanner, setSavedBanner] = useState<string | null>(null);
-  const [deleted, setDeleted] = useState(false);
-
-  useEffect(() => {
-    if (defaultExpanded) setExpanded(true);
-  }, [defaultExpanded]);
-
-  useEffect(() => {
-    setStatus(order.status);
-  }, [order.status]);
-
-  useEffect(() => {
-    setCourierName(order.courier_name ?? '');
-    setTrackingNumber(order.tracking_number ?? '');
-  }, [order.courier_name, order.tracking_number]);
-
-  const verifyAvailable = order.payment_status === 'pending' && (order.payment_method === 'upi' || order.payment_method === 'whatsapp');
-
-  const remove = async () => {
-    if (!window.confirm(`Permanently delete order ${order.order_number} with its payment record and timeline? This cannot be undone.`)) return;
-    if (!window.confirm('Are you sure? Deleted orders are gone forever.')) return;
-    setBusy(true);
-    const { error: deleteError } = await supabase.rpc('admin_delete_order', { p_order_id: order.id });
-    setBusy(false);
-    if (deleteError) { setVerifyError(friendlyError(deleteError)); return; }
-    setDeleted(true);
-    onSaved();
-  };
-
-  const save = async (nextStatus?: OrderStatus) => {
-    const targetStatus = nextStatus ?? status;
-    const trimmedCourier = courierName.trim();
-    const trimmedTracking = trackingNumber.trim();
-    const trimmedNote = note.trim();
-    const trackingChanged =
-      trimmedCourier !== (order.courier_name ?? '').trim() ||
-      trimmedTracking !== (order.tracking_number ?? '').trim();
-    const statusOrNoteChanged = targetStatus !== order.status || trimmedNote !== '';
-
-    setBusy(true);
-    setVerifyError(null);
-    setSavedBanner(null);
-
-    if (trackingChanged) {
-      const { error: trackErr } = await supabase.rpc('admin_update_order_tracking', {
-        p_order_id: order.id,
-        p_courier_name: trimmedCourier,
-        p_tracking_number: trimmedTracking,
-      });
-      if (trackErr) {
-        setBusy(false);
-        setVerifyError(friendlyError(trackErr));
-        return;
-      }
-    }
-
-    if (statusOrNoteChanged || !trackingChanged) {
-      const { error } = await supabase.rpc('admin_update_order_status', {
-        p_order_id: order.id,
-        p_status: targetStatus,
-        p_note: trimmedNote,
-      });
-      if (error) {
-        setBusy(false);
-        setVerifyError(friendlyError(error));
-        return;
-      }
-    }
-
-    setBusy(false);
-    setStatus(targetStatus);
-    setNote('');
-    setSavedBanner('Saved & synced to customer order page.');
-    onSaved();
-  };
-
-  const canVerify = verifyAvailable;
-  const methodLabel = order.payment_method === 'cod' ? 'COD' : order.payment_method === 'whatsapp' ? 'WhatsApp' : 'UPI';
-  const verify = async (approve: boolean) => {
-    if (!window.confirm(approve ? `Confirm the ${methodLabel} payment for order ${order.order_number}? The order becomes confirmed.` : `Reject the payment for order ${order.order_number}? The order is cancelled.`)) return;
-    setVerifyBusy(approve ? 'approve' : 'reject'); setVerifyError(null); setSavedBanner(null);
-    const { error } = await supabase.rpc('admin_verify_payment', { p_order_id: order.id, p_approve: approve });
-    setVerifyBusy(null);
-    if (error) setVerifyError(friendlyError(error));
-    else {
-      setSavedBanner(approve ? 'Payment approved & customer view updated.' : 'Order rejected & synced.');
-      onSaved();
-    }
-  };
-
-  if (deleted) return null;
-
-  const sortedEvents = [...(order.shipment_events ?? [])].sort(
-    (a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime()
-  );
-
-  return (
-    <article className={`overflow-hidden rounded-xl border bg-white shadow-sm transition-all ${defaultExpanded ? 'border-[#64152F] ring-1 ring-[#64152F]/20' : 'border-slate-200 hover:border-slate-300'}`}>
-      {/* Minimalistic 1-Glance Summary Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs font-bold text-slate-900 sm:text-sm">{order.order_number}</span>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wide text-slate-700">
-              {order.status.replace(/_/g, ' ')}
-            </span>
-            <span className="rounded-full border border-slate-200 px-2 py-0.5 text-[0.62rem] font-semibold uppercase text-slate-600">
-              {methodLabel}
-            </span>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wide ${
-                order.payment_status === 'paid'
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : order.payment_status === 'failed'
-                    ? 'bg-rose-50 text-rose-700'
-                    : 'bg-amber-50 text-amber-800'
-              }`}
-            >
-              {order.payment_status.replace(/_/g, ' ')}
-            </span>
-            {order.tracking_number && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[0.65rem] font-semibold text-blue-700">
-                <Truck className="h-3 w-3" aria-hidden="true" />
-                {order.courier_name ? `${order.courier_name}: ` : ''}{order.tracking_number}
-              </span>
-            )}
-          </div>
-          <p className="mt-1.5 truncate text-sm font-semibold text-slate-900">
-            {order.full_name}
-            <span className="ml-2 text-xs font-normal text-slate-500">
-              · {order.city || 'India'} · {new Date(order.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-              {order.payment_reference ? ` · UTR ${order.payment_reference}` : ''}
-            </span>
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <p className="mr-1 font-heading text-lg font-bold tabular-nums text-slate-900 sm:text-xl">
-            {formatMoney(order.total)}
-          </p>
-          {canVerify && (
-            <button
-              type="button"
-              onClick={() => verify(true)}
-              disabled={verifyBusy !== null}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
-            >
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              {verifyBusy === 'approve' ? 'Confirming…' : 'Approve'}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            aria-expanded={expanded}
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-          >
-            <span>Manage</span>
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      {/* Expandable Simple Order Controls & Full Sync Details */}
-      {expanded && (
-        <div className="space-y-4 border-t border-slate-100 bg-slate-50/70 p-4 sm:px-5">
-          {canVerify && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
-              <span className="text-xs font-medium text-amber-900">
-                {order.payment_method === 'whatsapp'
-                  ? 'WhatsApp order awaiting confirmation:'
-                  : order.payment_reference
-                    ? `UPI UTR ${order.payment_reference} submitted — verify and approve:`
-                    : 'Awaiting UPI payment confirmation:'}
-              </span>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() => verify(true)}
-                  disabled={verifyBusy !== null}
-                  className="inline-flex min-h-[34px] items-center rounded-lg bg-emerald-600 px-3.5 text-xs font-bold text-white hover:bg-emerald-700"
-                >
-                  {verifyBusy === 'approve' ? 'Confirming…' : 'Approve & Confirm'}
-                </button>
-                <button
-                  onClick={() => verify(false)}
-                  disabled={verifyBusy !== null}
-                  className="min-h-[34px] rounded-lg border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                >
-                  {verifyBusy === 'reject' ? 'Rejecting…' : 'Reject & Cancel'}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Customer Contact, Address & Order Items Snapshot */}
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className="rounded-lg border border-slate-200 bg-white p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">
-                  Customer &amp; Delivery
-                </p>
-                <Link
-                  to={`/invoice/${order.id}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[0.7rem] font-semibold text-[#64152F] hover:underline"
-                >
-                  <Printer className="h-3 w-3" aria-hidden="true" /> Invoice
-                </Link>
-              </div>
-              <p className="mt-1.5 text-sm font-semibold text-slate-900">{order.full_name}</p>
-              <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-600">
-                <Phone className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                {order.phone || '—'} {order.email ? `· ${order.email}` : ''}
-              </p>
-              <p className="mt-1.5 flex items-start gap-1.5 text-xs text-slate-600">
-                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                <span>
-                  {order.line1}
-                  {order.line2 ? `, ${order.line2}` : ''}, {order.city}, {order.state} — {order.pincode}
-                </span>
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-slate-200 bg-white p-3.5">
-              <p className="text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">
-                Items ({order.order_items?.length ?? 0})
-              </p>
-              <ul className="mt-2 space-y-2">
-                {(order.order_items ?? []).map((item) => (
-                  <li key={item.id} className="flex items-center justify-between gap-2.5 text-xs">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <img
-                        src={productImageUrl(item.image_url)}
-                        alt=""
-                        className="h-9 w-8 shrink-0 rounded border border-slate-200 object-cover"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-slate-800">{item.name}</p>
-                        <p className="text-[0.68rem] text-slate-500">
-                          Size {item.size} × {item.quantity}{item.sku ? ` · ${item.sku}` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="shrink-0 font-semibold tabular-nums text-slate-900">
-                      {formatMoney(item.price * item.quantity)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[0.7rem] text-slate-500">
-                <span>
-                  Subtotal {formatMoney(order.subtotal)}
-                  {order.discount > 0 ? ` · Discount -${formatMoney(order.discount)}` : ''}
-                  {` · Shipping ${order.shipping === 0 ? 'Free' : formatMoney(order.shipping)}`}
-                </span>
-                <span className="font-bold text-slate-900">Total {formatMoney(order.total)}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* 1-Tap Quick Stage Shortcuts */}
-          <div>
-            <p className="mb-1.5 text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">
-              1-Tap Status Update (Instant Customer Sync)
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {QUICK_NEXT_STAGES.map((stage) => {
-                const isCurrent = order.status === stage.status;
-                return (
-                  <button
-                    key={stage.status}
-                    type="button"
-                    disabled={busy || isCurrent}
-                    onClick={() => void save(stage.status)}
-                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-                      isCurrent
-                        ? 'border-[#64152F] bg-[#64152F] text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-[#64152F]/50 hover:text-slate-900 disabled:opacity-50'
-                    }`}
-                  >
-                    {stage.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Status, Courier, Tracking AWB & Customer Note */}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[170px_180px_180px_1fr]">
-            <label className="text-xs font-semibold text-slate-700">
-              Status
-              <select
-                value={status}
-                onChange={(event) => setStatus(event.target.value as OrderStatus)}
-                className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900"
-              >
-                {ORDER_STATUSES.map((item) => (
-                  <option key={item} value={item}>{item.replace(/_/g, ' ')}</option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs font-semibold text-slate-700">
-              Courier Partner
-              <input
-                value={courierName}
-                onChange={(event) => setCourierName(event.target.value)}
-                placeholder="e.g. Delhivery, BlueDart"
-                maxLength={120}
-                className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900"
-              />
-            </label>
-            <label className="text-xs font-semibold text-slate-700">
-              Tracking / AWB #
-              <input
-                value={trackingNumber}
-                onChange={(event) => setTrackingNumber(event.target.value)}
-                placeholder="e.g. 1234567890"
-                maxLength={120}
-                className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 font-mono text-xs text-slate-900"
-              />
-            </label>
-            <label className="text-xs font-semibold text-slate-700">
-              Customer Update Note (optional)
-              <input
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder="e.g. Dispatched from Vrindavan hub"
-                maxLength={500}
-                className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900"
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <button onClick={() => void save()} disabled={busy} className="inline-flex min-h-[40px] items-center rounded-lg bg-[#64152F] px-4 text-xs font-bold text-white hover:bg-[#4C0F23] disabled:opacity-60">
-                {busy ? 'Syncing…' : 'Save & Sync Update'}
-              </button>
-              {canDelete && (
-                <button
-                  onClick={remove}
-                  disabled={busy}
-                  title="Owner only: permanently delete test/spam order"
-                  className="min-h-[40px] rounded-lg border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                >
-                  Delete
-                </button>
-              )}
-            </div>
-            {savedBanner && (
-              <p className="text-xs font-semibold text-emerald-700" role="status">{savedBanner}</p>
-            )}
-          </div>
-
-          {sortedEvents.length > 0 && (
-            <div className="rounded-lg border border-slate-200 bg-white p-3.5">
-              <p className="text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">
-                Live Customer Timeline ({sortedEvents.length})
-              </p>
-              <ul className="mt-2 space-y-1.5">
-                {sortedEvents.map((ev) => (
-                  <li key={ev.id} className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-slate-700">
-                    <span>
-                      <span className="font-semibold capitalize text-slate-900">{ev.status.replace(/_/g, ' ')}</span>
-                      {ev.note ? <span className="text-slate-600"> — {ev.note}</span> : null}
-                    </span>
-                    <span className="text-[0.68rem] text-slate-400">
-                      {new Date(ev.occurred_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {verifyError && <p className="text-xs font-medium text-rose-600" role="alert">{verifyError}</p>}
-        </div>
-      )}
-    </article>
-  );
-}
-
 function Coupons({ coupons, onRefresh }: { coupons: CouponRow[]; onRefresh: () => void }) {
   const [code, setCode] = useState('');
   const [kind, setKind] = useState<'percent' | 'flat'>('percent');
@@ -2967,65 +2408,186 @@ function Coupons({ coupons, onRefresh }: { coupons: CouponRow[]; onRefresh: () =
   const [minimum, setMinimum] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmDeleteCoupon, setConfirmDeleteCoupon] = useState<CouponRow | null>(null);
   const create = async (event: React.FormEvent) => { event.preventDefault(); setBusy(true); setMessage(null); const { error } = await supabase.rpc('admin_upsert_coupon', { p_coupon_id: null, p_code: code, p_kind: kind, p_value: Number(value), p_min_order_value: Number(minimum || 0), p_is_active: true }); setBusy(false); if (error) setMessage(friendlyError()); else { setMessage('Coupon created'); setCode(''); setValue(''); setMinimum(''); onRefresh(); } };
   const toggle = async (coupon: CouponRow) => { const { error } = await supabase.rpc('admin_upsert_coupon', { p_coupon_id: coupon.id, p_code: coupon.code, p_kind: coupon.kind, p_value: coupon.value, p_min_order_value: coupon.min_order_value, p_is_active: !coupon.is_active }); if (!error) onRefresh(); };
-  const remove = async (coupon: CouponRow) => {
-    if (!window.confirm(`Delete coupon ${coupon.code}? Past orders keep the discount they already used. This cannot be undone.`)) return;
+  const executeDeleteCoupon = async (coupon: CouponRow) => {
     setBusy(true); setMessage(null);
     const { error } = await supabase.rpc('admin_delete_coupon', { p_coupon_id: coupon.id });
     setBusy(false);
     if (error) setMessage(friendlyError());
     else { setMessage('Coupon deleted'); onRefresh(); }
   };
-  return <section className="space-y-6"><form onSubmit={create} className="border border-gold-400/30 bg-ivory-100 p-5"><h2 className="font-heading text-2xl">Create a coupon</h2><div className="mt-4 grid gap-3 sm:grid-cols-4"><label className="text-xs font-medium text-indigo-600">Code<input required value={code} onChange={(event) => setCode(event.target.value)} placeholder="RADHE10" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm uppercase" /></label><label className="text-xs font-medium text-indigo-600">Type<select value={kind} onChange={(event) => setKind(event.target.value as 'percent' | 'flat')} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm"><option value="percent">Percent</option><option value="flat">Fixed rupees</option></select></label><label className="text-xs font-medium text-indigo-600">Value<input required type="number" min="1" value={value} onChange={(event) => setValue(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm" /></label><label className="text-xs font-medium text-indigo-600">Minimum order<input type="number" min="0" value={minimum} onChange={(event) => setMinimum(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm" /></label></div><button disabled={busy} className="btn-primary mt-4">{busy ? 'Creating…' : 'Create coupon'}</button>{message && <p className="mt-3 text-xs text-indigo-600" role="status">{message}</p>}</form><div className="grid gap-4 sm:grid-cols-2">{coupons.map((coupon) => <div key={coupon.id} className="flex items-center justify-between gap-3 border border-gold-400/30 bg-ivory-100 p-5"><div><p className="font-heading text-xl text-indigo-900">{coupon.code}</p><p className="mt-1 text-xs text-indigo-500">{coupon.kind === 'percent' ? `${coupon.value}% off` : `${formatMoney(coupon.value)} off`} · minimum {formatMoney(coupon.min_order_value)}</p></div><div className="flex items-center gap-2"><button onClick={() => toggle(coupon)} className={`min-h-[40px] border px-3 text-xs font-medium ${coupon.is_active ? 'border-green-700/30 text-green-700' : 'border-indigo-700/20 text-indigo-500'}`}>{coupon.is_active ? 'Active' : 'Inactive'}</button><button onClick={() => remove(coupon)} className="min-h-[40px] border border-rust-200 px-3 text-xs font-medium text-rust-600 hover:bg-rust-50" aria-label={`Delete coupon ${coupon.code}`}>Delete</button></div></div>)}{coupons.length === 0 && <EmptyAdmin text="No coupons created yet." />}</div></section>;
+  return <section className="space-y-6"><form onSubmit={create} className="border border-gold-400/30 bg-ivory-100 p-5"><h2 className="font-heading text-2xl">Create a coupon</h2><div className="mt-4 grid gap-3 sm:grid-cols-4"><label className="text-xs font-medium text-indigo-600">Code<input required value={code} onChange={(event) => setCode(event.target.value)} placeholder="RADHE10" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm uppercase" /></label><label className="text-xs font-medium text-indigo-600">Type<select value={kind} onChange={(event) => setKind(event.target.value as 'percent' | 'flat')} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm"><option value="percent">Percent</option><option value="flat">Fixed rupees</option></select></label><label className="text-xs font-medium text-indigo-600">Value<input required type="number" min="1" value={value} onChange={(event) => setValue(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm" /></label><label className="text-xs font-medium text-indigo-600">Minimum order<input type="number" min="0" value={minimum} onChange={(event) => setMinimum(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm" /></label></div><button disabled={busy} className="btn-primary mt-4">{busy ? 'Creating…' : 'Create coupon'}</button>{message && <p className="mt-3 text-xs text-indigo-600" role="status">{message}</p>}</form><div className="grid gap-4 sm:grid-cols-2">{coupons.map((coupon) => <div key={coupon.id} className="flex items-center justify-between gap-3 border border-gold-400/30 bg-ivory-100 p-5"><div><p className="font-heading text-xl text-indigo-900">{coupon.code}</p><p className="mt-1 text-xs text-indigo-500">{coupon.kind === 'percent' ? `${coupon.value}% off` : `${formatMoney(coupon.value)} off`} · minimum {formatMoney(coupon.min_order_value)}</p></div><div className="flex items-center gap-2"><button onClick={() => toggle(coupon)} className={`min-h-[40px] border px-3 text-xs font-medium ${coupon.is_active ? 'border-green-700/30 text-green-700' : 'border-indigo-700/20 text-indigo-500'}`}>{coupon.is_active ? 'Active' : 'Inactive'}</button><button onClick={() => setConfirmDeleteCoupon(coupon)} className="min-h-[40px] border border-rust-200 px-3 text-xs font-medium text-rust-600 hover:bg-rust-50" aria-label={`Delete coupon ${coupon.code}`}>Delete</button></div></div>)}{coupons.length === 0 && <EmptyAdmin text="No coupons created yet." />}</div><ConfirmDialog open={Boolean(confirmDeleteCoupon)} title="Delete coupon?" description={confirmDeleteCoupon ? `Delete coupon ${confirmDeleteCoupon.code}? Past orders keep the discount they already used. This cannot be undone.` : ''} confirmLabel="Delete coupon" tone="danger" onClose={() => setConfirmDeleteCoupon(null)} onConfirm={async () => { if (confirmDeleteCoupon) await executeDeleteCoupon(confirmDeleteCoupon); setConfirmDeleteCoupon(null); }} /></section>;
 }
 
-function DesignRequests({ requests, onRefresh }: { requests: DesignRequestRow[]; onRefresh: () => void }) {
-  return <section className="space-y-4">{requests.map((request) => <DesignRequestEditor key={request.id} request={request} onSaved={onRefresh} />)}{requests.length === 0 && <EmptyAdmin text="No design requests yet." />}</section>;
+function DesignRequests({
+  requests,
+  products,
+  onRefresh,
+  legacyRole,
+}: {
+  requests: DesignRequestRow[];
+  products: ProductRow[];
+  onRefresh: () => void;
+  legacyRole: 'owner' | 'manager' | 'order_staff';
+}) {
+  const [view, setView] = useState<'requests' | 'quoted'>('requests');
+  return (
+    <section className="space-y-5">
+      <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
+        <button
+          type="button"
+          onClick={() => setView('requests')}
+          className={`rounded-md px-3.5 py-1.5 text-xs font-semibold ${view === 'requests' ? 'bg-[#64152F] text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+        >
+          Studio Requests ({requests.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setView('quoted')}
+          className={`rounded-md px-3.5 py-1.5 text-xs font-semibold ${view === 'quoted' ? 'bg-[#64152F] text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+        >
+          Quoted Custom Orders
+        </button>
+      </div>
+      {view === 'requests' ? (
+        <div className="space-y-4">
+          {requests.map((request) => (
+            <DesignRequestEditor
+              key={request.id}
+              request={request}
+              productName={products.find((p) => p.id === request.product_id)?.name ?? 'Custom Piece'}
+              onSaved={onRefresh}
+              onOpenCustomOrders={() => setView('quoted')}
+            />
+          ))}
+          {requests.length === 0 && <EmptyAdmin text="No design requests yet." />}
+        </div>
+      ) : (
+        <CustomOrdersAdmin role={legacyRole} />
+      )}
+    </section>
+  );
 }
 
-function DesignRequestEditor({ request, onSaved }: { request: DesignRequestRow; onSaved: () => void }) {
+function DesignRequestEditor({ request, productName, onSaved, onOpenCustomOrders }: { request: DesignRequestRow; productName: string; onSaved: () => void; onOpenCustomOrders: () => void }) {
   const [status, setStatus] = useState<typeof REQUEST_STATUSES[number]>(request.status);
   const [note, setNote] = useState(request.internal_note);
   const [busy, setBusy] = useState(false);
+  const [creatingQuote, setCreatingQuote] = useState(false);
+  const [quoteMsg, setQuoteMsg] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [origUrls, setOrigUrls] = useState<string[]>([]);
   const [imageError, setImageError] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    if (!request.image_path) {
+    if (request.image_path) {
+      createDesignImageUrl(request.image_path).then((url) => {
+        if (!cancelled) {
+          if (url) setImageUrl(url);
+          else setImageError(true);
+        }
+      });
+    } else {
       setImageUrl(null);
-      return;
     }
-    createDesignImageUrl(request.image_path).then((url) => {
-      if (!cancelled) {
-        if (url) setImageUrl(url);
-        else setImageError(true);
-      }
-    });
+    if (request.preview_path) {
+      createDesignImageUrl(request.preview_path).then((url) => {
+        if (!cancelled && url) setPreviewUrl(url);
+      });
+    }
+    const origs = request.original_file_paths ?? [];
+    if (origs.length > 0) {
+      Promise.all(origs.map((p) => createDesignImageUrl(p))).then((urls) => {
+        if (!cancelled) setOrigUrls(urls.filter(Boolean));
+      });
+    }
     return () => {
       cancelled = true;
     };
-  }, [request.image_path]);
+  }, [request.image_path, request.preview_path, request.original_file_paths]);
 
   const save = async () => { setBusy(true); const { error } = await supabase.rpc('admin_update_design_request', { p_request_id: request.id, p_status: status, p_internal_note: note }); setBusy(false); if (!error) onSaved(); };
-  return <article className="border border-gold-400/30 bg-ivory-100 p-5"><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs uppercase tracking-widest2 text-gold-600">{request.placement.replace(/_/g, ' ')}</p><h2 className="mt-1 font-heading text-2xl text-indigo-900">Size {request.size}</h2><p className="mt-1 text-xs text-indigo-500">{request.email || 'Email not provided'} · {request.phone || 'Phone not provided'}</p></div><p className="text-xs text-indigo-500">{new Date(request.created_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })}</p></div>
-  {request.image_path && (
-    <div className="mt-4 flex items-start gap-4 border border-gold-400/30 bg-cream-200 p-3">
-      {imageUrl ? (
-        <a href={imageUrl} target="_blank" rel="noopener noreferrer" className="block shrink-0">
-          <img src={imageUrl} alt="Customer design reference" className="h-28 w-28 object-cover" />
+
+  const createCustomTicket = async () => {
+    setCreatingQuote(true);
+    setQuoteMsg(null);
+    const layerDesc = Array.isArray(request.design_layers) && request.design_layers.length > 0
+      ? ` | Layers: ${request.design_layers.map((l) => `${String(l.side ?? 'front')}:${String(l.type ?? '')}(${String(l.content ?? l.label ?? '')})`).join(', ')}`
+      : '';
+    const { data, error } = await supabase.rpc('admin_create_custom_order', {
+      p_design_request_id: request.id,
+      p_full_name: request.email ? request.email.split('@')[0] : 'Custom Request Customer',
+      p_email: request.email || '',
+      p_phone: request.phone || '',
+      p_base_product_id: request.product_id,
+      p_size: request.size,
+      p_placement: request.placement,
+      p_artwork_description: `${productName}${request.colour ? ` (${request.colour})` : ''} · ${request.message || 'Custom studio design'}${layerDesc}`,
+    });
+    setCreatingQuote(false);
+    if (error || !data) {
+      setQuoteMsg(error?.message || 'Could not create custom order ticket.');
+      return;
+    }
+    await supabase.rpc('admin_update_design_request', { p_request_id: request.id, p_status: 'reviewing', p_internal_note: note });
+    setQuoteMsg('Custom quote ticket created! Open Custom / POS tab to set price (50% UPI advance).');
+    onSaved();
+  };
+
+  return <article className="border border-gold-400/30 bg-ivory-100 p-5"><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs uppercase tracking-widest2 text-gold-600">{productName} · {request.placement.replace(/_/g, ' ')}{request.colour ? ` · ${request.colour}` : ''}</p><h2 className="mt-1 font-heading text-2xl text-indigo-900">Size {request.size}</h2><p className="mt-1 text-xs text-indigo-500">{request.email || 'Email not provided'} · {request.phone || 'Phone not provided'}{request.upload_rights_confirmed ? ' · Upload rights confirmed ✓' : ''}</p></div><p className="text-xs text-indigo-500">{new Date(request.created_at).toLocaleDateString('en-IN', { dateStyle: 'medium' })}</p></div>
+  {(previewUrl || imageUrl || origUrls.length > 0) && (
+    <div className="mt-4 flex flex-wrap items-start gap-4 border border-gold-400/30 bg-cream-200 p-3">
+      {previewUrl && (
+        <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="block shrink-0 text-center">
+          <img src={previewUrl} alt="Composite garment preview" className="h-32 w-28 border border-gold-400/40 bg-white object-contain" />
+          <span className="mt-1 block text-[0.65rem] font-semibold text-[#64152F]">Garment Preview</span>
         </a>
-      ) : (
+      )}
+      {imageUrl && (
+        <a href={imageUrl} target="_blank" rel="noopener noreferrer" className="block shrink-0 text-center">
+          <img src={imageUrl} alt="Customer design reference" className="h-28 w-28 object-cover" />
+          <span className="mt-1 block text-[0.65rem] text-indigo-600">Primary Upload</span>
+        </a>
+      )}
+      {origUrls.map((u, idx) => (
+        <a key={u} href={u} target="_blank" rel="noopener noreferrer" className="block shrink-0 text-center">
+          <img src={u} alt={`Original file ${idx + 1}`} className="h-24 w-24 border border-slate-200 bg-white object-cover" />
+          <span className="mt-1 block text-[0.65rem] text-indigo-600">Original #{idx + 1}</span>
+        </a>
+      ))}
+      {!previewUrl && !imageUrl && request.image_path && (
         <div className="flex h-28 w-28 items-center justify-center bg-cream-300 text-xs text-indigo-500">{imageError ? 'Preview unavailable' : 'Loading…'}</div>
       )}
-      <div className="min-w-0 text-xs text-indigo-600">
-        <p className="font-medium text-indigo-800">Customer's reference image</p>
-        <p className="mt-1">Click the image to open it full size. The link expires after an hour for safety.</p>
-      </div>
     </div>
   )}
-  <p className="mt-4 border-l-2 border-gold-400 pl-4 text-sm leading-relaxed text-indigo-600">{request.message || 'No custom message supplied.'}</p><div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end"><label className="text-xs font-medium text-indigo-600">Status<select value={status} onChange={(event) => setStatus(event.target.value as typeof REQUEST_STATUSES[number])} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm sm:w-44">{REQUEST_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label className="flex-1 text-xs font-medium text-indigo-600">Internal note<textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} className="mt-1 w-full border border-indigo-700/20 bg-cream-200 px-3 py-2 text-sm" /></label><button onClick={save} disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Save review'}</button></div></article>;
+  {Array.isArray(request.design_layers) && request.design_layers.length > 0 && (
+    <div className="mt-3 rounded border border-gold-400/25 bg-white p-3 text-xs text-indigo-700">
+      <p className="font-semibold uppercase tracking-wider text-[0.65rem] text-indigo-500">Saved Print Layers ({request.design_layers.length})</p>
+      <ul className="mt-1.5 space-y-1">
+        {request.design_layers.map((l, idx) => (
+          <li key={idx}>
+            <strong>{String(l.side ?? 'front').toUpperCase()}</strong> · {String(l.type ?? '')} — “{String(l.content ?? l.label ?? '')}” (pos {String(l.x ?? 50)}%, {String(l.y ?? 50)}%, scale {String(l.scale ?? 1)}×, rot {String(l.rotation ?? 0)}°)
+          </li>
+        ))}
+      </ul>
+    </div>
+  )}
+  <p className="mt-4 border-l-2 border-gold-400 pl-4 text-sm leading-relaxed text-indigo-600">{request.message || 'No custom message supplied.'}</p>
+  <div className="mt-4 flex flex-wrap items-center gap-2">
+    <button type="button" onClick={() => void createCustomTicket()} disabled={creatingQuote} className="btn-outline text-xs font-bold">
+      {creatingQuote ? 'Creating Ticket…' : 'Create Quote Order (50% UPI Advance)'}
+    </button>
+    {quoteMsg && (
+      <button type="button" onClick={onOpenCustomOrders} className="text-xs font-semibold text-[#64152F] underline">
+        {quoteMsg} Open Custom Orders →
+      </button>
+    )}
+  </div>
+  <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"><label className="text-xs font-medium text-indigo-600">Status<select value={status} onChange={(event) => setStatus(event.target.value as typeof REQUEST_STATUSES[number])} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm sm:w-44">{REQUEST_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label className="flex-1 text-xs font-medium text-indigo-600">Internal note<textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} className="mt-1 w-full border border-indigo-700/20 bg-cream-200 px-3 py-2 text-sm" /></label><button onClick={save} disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Save review'}</button></div></article>;
 }
 
 const VERSE_SLOTS: Exclude<VerseSlot, 'divine_names'>[] = ['hero_verse', 'story_verse', 'vrindavan_verse'];
@@ -3059,6 +2621,7 @@ function DivineNamesAdmin({ names, onRefresh }: { names: DivineName[]; onRefresh
   const [draftSource, setDraftSource] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmRemoveName, setConfirmRemoveName] = useState<DivineName | null>(null);
 
   const add = async () => {
     setBusy(true);
@@ -3097,11 +2660,11 @@ function DivineNamesAdmin({ names, onRefresh }: { names: DivineName[]; onRefresh
     onRefresh();
   };
 
-  const remove = async (row: DivineName) => {
-    if (!window.confirm(`Remove "${row.sanskrit_text}" from the site?`)) return;
+  const executeRemoveName = async (row: DivineName) => {
     setBusy(true);
     await supabase.rpc('admin_delete_divine_name', { p_id: row.id });
     setBusy(false);
+    window.dispatchEvent(new CustomEvent('shreeji:homepage-updated'));
     onRefresh();
   };
 
@@ -3142,13 +2705,25 @@ function DivineNamesAdmin({ names, onRefresh }: { names: DivineName[]; onRefresh
                     <input type="checkbox" checked={row.is_published} disabled={busy} onChange={(e) => toggleLive(row, e.target.checked)} className="accent-indigo-700" />
                     Live
                   </label>
-                  <button onClick={() => remove(row)} disabled={busy} className="min-h-[40px] border border-rust-200 px-3 text-xs text-rust-600 hover:bg-rust-50">Remove</button>
+                  <button onClick={() => setConfirmRemoveName(row)} disabled={busy} className="min-h-[40px] border border-rust-200 px-3 text-xs text-rust-600 hover:bg-rust-50">Remove</button>
                 </div>
               </div>
             ))}
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={Boolean(confirmRemoveName)}
+        title="Remove divine name?"
+        description={confirmRemoveName ? `Remove "${confirmRemoveName.sanskrit_text}" from the site?` : ''}
+        confirmLabel="Remove"
+        tone="danger"
+        onClose={() => setConfirmRemoveName(null)}
+        onConfirm={async () => {
+          if (confirmRemoveName) await executeRemoveName(confirmRemoveName);
+          setConfirmRemoveName(null);
+        }}
+      />
     </div>
   );
 }
@@ -3161,6 +2736,7 @@ function VerseEditor({ slot, existing, onSaved }: { slot: Exclude<VerseSlot, 'di
   const [published, setPublished] = useState(current?.is_published ?? false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
 
   const save = async () => {
     setBusy(true);
@@ -3180,6 +2756,7 @@ function VerseEditor({ slot, existing, onSaved }: { slot: Exclude<VerseSlot, 'di
       setMessage(friendlyError());
     } else {
       setMessage('Saved');
+      window.dispatchEvent(new CustomEvent('shreeji:homepage-updated'));
       onSaved();
     }
   };
@@ -3198,18 +2775,19 @@ function VerseEditor({ slot, existing, onSaved }: { slot: Exclude<VerseSlot, 'di
       p_sort_order: current.sort_order,
     });
     setBusy(false);
+    window.dispatchEvent(new CustomEvent('shreeji:homepage-updated'));
     onSaved();
   };
 
-  const remove = async () => {
+  const executeRemoveVerse = async () => {
     if (!current) return;
-    if (!window.confirm(`Delete this verse from ${VERSE_SLOT_LABELS[slot]}? The spot falls back to the built-in default verse. This cannot be undone.`)) return;
     setBusy(true);
     setMessage(null);
     const { error } = await supabase.rpc('admin_delete_devotional_content', { p_id: current.id });
     setBusy(false);
     if (error) { setMessage(friendlyError()); return; }
     setMessage('Verse deleted');
+    window.dispatchEvent(new CustomEvent('shreeji:homepage-updated'));
     onSaved();
   };
 
@@ -3264,13 +2842,25 @@ function VerseEditor({ slot, existing, onSaved }: { slot: Exclude<VerseSlot, 'di
           <button onClick={unpublish} disabled={busy} className="btn-outline">Hide from site</button>
         )}
         {current && (
-          <button onClick={remove} disabled={busy} className="min-h-[40px] border border-rust-200 px-4 text-xs font-medium text-rust-600 hover:bg-rust-50">Delete verse</button>
+          <button onClick={() => setConfirmRemoveOpen(true)} disabled={busy} className="min-h-[40px] border border-rust-200 px-4 text-xs font-medium text-rust-600 hover:bg-rust-50">Delete verse</button>
         )}
       </div>
       {message && <p className={`mt-3 text-xs ${message === 'Saved' ? 'text-green-700' : 'text-rust-600'}`} role="status">{message}</p>}
       {!current && !sanskrit && (
         <p className="mt-3 text-xs italic text-indigo-500">Nothing published here yet — the site shows the built-in default verse.</p>
       )}
+      <ConfirmDialog
+        open={confirmRemoveOpen}
+        title="Delete verse?"
+        description={`Delete this verse from ${VERSE_SLOT_LABELS[slot]}? The spot falls back to the built-in default verse. This cannot be undone.`}
+        confirmLabel="Delete verse"
+        tone="danger"
+        onClose={() => setConfirmRemoveOpen(false)}
+        onConfirm={async () => {
+          setConfirmRemoveOpen(false);
+          await executeRemoveVerse();
+        }}
+      />
     </article>
   );
 }
@@ -3368,11 +2958,26 @@ function MediaSlotCard({ slot, current, onSaved }: { slot: MediaSlot; current: M
   );
 }
 
-function StaffAdmin({ staff, onRefresh }: { staff: StaffRow[]; onRefresh: () => void }) {
+function StaffAdmin({
+  staff,
+  currentRole,
+  onRefresh,
+}: {
+  staff: StaffRow[];
+  currentRole: AdminRole;
+  onRefresh: () => void;
+}) {
+  const isSuper = currentRole === 'super_admin';
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<'manager' | 'order_staff'>('manager');
+  const [role, setRole] = useState<AdminRole>('admin');
+  const [modules, setModules] = useState<string[]>(['orders', 'payments', 'pos']);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [confirmRevokeRow, setConfirmRevokeRow] = useState<StaffRow | null>(null);
+
+  const toggleModule = (mod: string) => {
+    setModules((prev) => (prev.includes(mod) ? prev.filter((m) => m !== mod) : [...prev, mod]));
+  };
 
   const grant = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3384,70 +2989,125 @@ function StaffAdmin({ staff, onRefresh }: { staff: StaffRow[]; onRefresh: () => 
       setMessage('No account found with that email. Ask them to create an account on the site first.');
       return;
     }
-    const { error } = await supabase.rpc('admin_set_staff_role', { p_user_id: userId, p_role: role });
+    const { error } = await supabase.rpc('admin_set_staff_role', {
+      p_user_id: userId,
+      p_role: role,
+      p_assigned_modules: role === 'staff' ? modules : [],
+    });
     setBusy(false);
     if (error) {
-      setMessage(friendlyError());
+      setMessage(error.message || friendlyError(error));
     } else {
-      setMessage(`${email} is now ${role === 'manager' ? 'a manager' : 'order staff'}.`);
+      setMessage(`${email} saved as ${ROLE_LABELS[role]}.`);
       setEmail('');
       onRefresh();
     }
   };
 
-  const revoke = async (row: StaffRow) => {
-    if (row.role === 'owner') return;
-    if (!window.confirm(`Remove ${row.email}'s staff access?`)) return;
+  const executeRevokeStaff = async (row: StaffRow) => {
+    if (normalizeAdminRole(row.role) === 'super_admin' && !isSuper) return;
     setBusy(true);
-    await supabase.rpc('admin_set_staff_role', { p_user_id: row.user_id, p_role: 'customer' });
+    const { error } = await supabase.rpc('admin_set_staff_role', {
+      p_user_id: row.user_id,
+      p_role: 'customer',
+      p_assigned_modules: [],
+    });
     setBusy(false);
+    if (error) setMessage(error.message || friendlyError(error));
     onRefresh();
   };
 
   return (
     <section className="space-y-6">
-      <form onSubmit={grant} className="border border-gold-400/30 bg-ivory-100 p-5">
-        <h2 className="font-heading text-2xl text-indigo-900">Grant staff access</h2>
-        <p className="mt-2 text-xs text-indigo-500">
-          The person must first create an account on the site with their email. Then enter that email
-          here to give them dashboard access.
-        </p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-[1.5fr_1fr_auto] sm:items-end">
-          <label className="text-xs font-medium text-indigo-600">
-            Account email
-            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" />
+      <form onSubmit={grant} className="rounded-xl border border-gold-400/35 bg-white p-5 shadow-sm space-y-4">
+        <div>
+          <h2 className="font-heading text-xl font-bold text-slate-900">Manage Store Team &amp; Permissions</h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Super Admin controls everything. Admin runs the store but cannot create or edit Super Admins. Staff only access checked modules (enforced on server).
+          </p>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-[1.5fr_1fr_auto] sm:items-end">
+          <label className="text-xs font-semibold text-slate-700">
+            Account Email
+            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="team@shreeji..." className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900" />
           </label>
-          <label className="text-xs font-medium text-indigo-600">
+          <label className="text-xs font-semibold text-slate-700">
             Role
-            <select value={role} onChange={(e) => setRole(e.target.value as 'manager' | 'order_staff')} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm">
-              <option value="manager">Manager (catalogue, coupons, content)</option>
-              <option value="order_staff">Order staff (orders only)</option>
+            <select value={role} onChange={(e) => setRole(e.target.value as AdminRole)} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900">
+              {isSuper && <option value="super_admin">Super Admin (Full + UPI/WhatsApp)</option>}
+              <option value="admin">Admin (Runs store, cannot edit Super Admins)</option>
+              <option value="staff">Staff (Assigned modules only)</option>
             </select>
           </label>
-          <button disabled={busy} className="btn-primary">{busy ? 'Working…' : 'Grant access'}</button>
+          <button disabled={busy} className="min-h-[40px] rounded-lg bg-[#64152F] px-5 text-xs font-bold text-white hover:bg-[#4C0F23] disabled:opacity-50">
+            {busy ? 'Saving…' : 'Save Access'}
+          </button>
         </div>
-        {message && <p className="mt-3 text-xs text-indigo-600" role="status">{message}</p>}
+
+        {role === 'staff' && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
+            <p className="text-[0.68rem] font-bold uppercase tracking-wider text-slate-600">Assigned Staff Modules</p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+              {ASSIGNABLE_MODULES.map((m) => {
+                const modKey = m.id === 'custom' ? 'pos' : m.id;
+                const checked = modules.includes(modKey);
+                return (
+                  <label key={m.id} className="flex items-center gap-2 rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700">
+                    <input type="checkbox" checked={checked} onChange={() => toggleModule(modKey)} className="accent-[#64152F]" />
+                    {m.label}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {message && <p className="text-xs font-semibold text-indigo-700" role="status">{message}</p>}
       </form>
-      <div className="border border-gold-400/30 bg-ivory-100">
-        <div className="divide-y divide-gold-400/20">
-          {staff.map((row) => (
+
+      <div className="rounded-xl border border-slate-200 bg-white shadow-sm divide-y divide-slate-100">
+        {staff.map((row) => {
+          const normRowRole = normalizeAdminRole(row.role) ?? 'staff';
+          const rowIsSuper = normRowRole === 'super_admin';
+          return (
             <div key={row.user_id} className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div>
-                <p className="text-sm font-medium text-indigo-900">{row.email}</p>
-                <p className="text-xs text-indigo-500">{ROLE_LABELS[row.role as AdminRole] ?? row.role}</p>
+                <p className="text-sm font-semibold text-slate-900">{row.email}</p>
+                <p className="text-xs text-slate-500">
+                  {ROLE_LABELS[normRowRole]}
+                  {normRowRole === 'staff' && row.assigned_modules && row.assigned_modules.length > 0 && (
+                    <span> · Modules: {row.assigned_modules.join(', ')}</span>
+                  )}
+                </p>
               </div>
-              {row.role === 'owner' ? (
-                <span className="text-xs font-medium text-gold-700">You</span>
+              {rowIsSuper && !isSuper ? (
+                <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">Protected (Super Admin)</span>
+              ) : rowIsSuper ? (
+                <span className="rounded-full bg-[#FFF9F1] border border-gold-400/50 px-3 py-1 text-xs font-semibold text-[#64152F]">Super Admin</span>
               ) : (
-                <button onClick={() => revoke(row)} disabled={busy} className="min-h-[40px] border border-rust-200 px-3 text-xs text-rust-600 hover:bg-rust-50">
+                <button onClick={() => setConfirmRevokeRow(row)} disabled={busy} className="min-h-[36px] rounded-lg border border-rose-200 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50">
                   Remove access
                 </button>
               )}
             </div>
-          ))}
-          {staff.length === 0 && <p className="p-6 text-sm text-indigo-500">No staff accounts yet.</p>}
-        </div>
+          );
+        })}
+        {staff.length === 0 && <p className="p-6 text-sm text-slate-500">No staff accounts yet.</p>}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmRevokeRow)}
+        title="Remove staff access?"
+        description={confirmRevokeRow ? `Remove ${confirmRevokeRow.email}'s team access?` : ''}
+        confirmLabel="Remove access"
+        tone="danger"
+        onClose={() => setConfirmRevokeRow(null)}
+        onConfirm={async () => {
+          if (confirmRevokeRow) await executeRevokeStaff(confirmRevokeRow);
+          setConfirmRevokeRow(null);
+        }}
+      />
     </section>
   );
 }
@@ -3497,6 +3157,7 @@ function HomepageAdmin({ canEdit }: { canEdit: boolean }) {
 async function saveSection(slot: HomepageSlot, value: unknown): Promise<boolean> {
   try {
     await updateHomepageContent(slot, value);
+    window.dispatchEvent(new CustomEvent('shreeji:homepage-updated'));
     return true;
   } catch {
     return false;
@@ -3866,7 +3527,7 @@ function NewsletterAdmin({ saved, canEdit }: { saved: unknown; canEdit: boolean 
   );
 }
 
-function SiteSettingsAdmin() {
+function SiteSettingsAdmin({ canEdit, isSuperAdmin }: { canEdit: boolean; isSuperAdmin: boolean }) {
   const [settings, setSettings] = useState<SiteSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -3895,13 +3556,13 @@ function SiteSettingsAdmin() {
     <div className="space-y-8">
       <p className="max-w-3xl text-sm text-indigo-600">
         Everything here updates the live site the moment you save: the scrolling messages at the very
-        top, your social media links, and the contact details shown in the footer. Empty fields are
-        simply hidden from the site.
+        top, your social media links, UPI / WhatsApp / COD rules, shipping fees, and legal/contact details. Empty fields are
+        automatically hidden from the site.
       </p>
+      <BusinessSettingsPanel canEdit={canEdit} isSuperAdmin={isSuperAdmin} />
       <AnnouncementsEditor items={settings.announcements} />
       <VisibilityEditor visibility={settings.visibility} />
       <SocialEditor social={settings.social} />
-      <ContactEditor contact={settings.contact} />
       <TaglineEditor tagline={settings.tagline} />
     </div>
   );
@@ -4052,7 +3713,7 @@ function SocialEditor({ social }: { social: SiteSettings['social'] }) {
   return (
     <section className="border border-gold-400/30 bg-ivory-100 p-6">
       <h2 className="font-heading text-2xl text-indigo-900">Social media links</h2>
-      <p className="mt-2 text-xs text-indigo-500">Paste the full address starting with https://. Empty fields show the icon as “coming soon”.</p>
+      <p className="mt-2 text-xs text-indigo-500">Paste the full address starting with https://. Empty fields are automatically hidden on the website.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {fields.map((field) => (
           <label key={field.key} className="text-xs font-medium text-indigo-600">
@@ -4067,54 +3728,6 @@ function SocialEditor({ social }: { social: SiteSettings['social'] }) {
         ))}
       </div>
       <button onClick={save} disabled={busy} className="btn-primary mt-4">{busy ? 'Saving…' : 'Save social links'}</button>
-      {message && <p className="mt-3 text-xs text-indigo-600" role="status">{message}</p>}
-    </section>
-  );
-}
-
-function ContactEditor({ contact }: { contact: SiteSettings['contact'] }) {
-  const [draft, setDraft] = useState(contact);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    setDraft(contact);
-  }, [contact]);
-
-  const save = async () => {
-    setBusy(true);
-    setMessage(null);
-    const { error } = await updateSiteSettingsSafe({ contact: draft });
-    setBusy(false);
-    setMessage(error ? friendlyError() : 'Contact details saved.');
-  };
-
-  const fields: { key: keyof SiteSettings['contact']; label: string }[] = [
-    { key: 'email', label: 'Contact email' },
-    { key: 'customer_care', label: 'Customer care (number or hours)' },
-    { key: 'grievance_name', label: 'Grievance officer name' },
-    { key: 'grievance_details', label: 'Grievance officer details (contact, address)' },
-    { key: 'business_name_address', label: 'Registered business name & address' },
-  ];
-
-  return (
-    <section className="border border-gold-400/30 bg-ivory-100 p-6">
-      <h2 className="font-heading text-2xl text-indigo-900">Contact & business details</h2>
-      <p className="mt-2 text-xs text-indigo-500">These fill the footer’s contact section. Empty fields are simply hidden from the site.</p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        {fields.map((field) => (
-          <label key={field.key} className={`text-xs font-medium text-indigo-600 ${field.key === 'grievance_details' || field.key === 'business_name_address' ? 'sm:col-span-2' : ''}`}>
-            {field.label}
-            <input
-              value={draft[field.key] ?? ''}
-              maxLength={200}
-              onChange={(e) => setDraft((prev) => ({ ...prev, [field.key]: e.target.value }))}
-              className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900"
-            />
-          </label>
-        ))}
-      </div>
-      <button onClick={save} disabled={busy} className="btn-primary mt-4">{busy ? 'Saving…' : 'Save contact details'}</button>
       {message && <p className="mt-3 text-xs text-indigo-600" role="status">{message}</p>}
     </section>
   );
@@ -4161,340 +3774,6 @@ async function updateSiteSettingsSafe(payload: Record<string, unknown>): Promise
   } catch {
     return { error: true };
   }
-}
-
-const PAYMENT_FILTERS = ['all', 'pending', 'received', 'failed'] as const;
-type PaymentFilter = typeof PAYMENT_FILTERS[number];
-const PAYMENT_FILTER_LABELS: Record<PaymentFilter, string> = { all: 'All', pending: 'Pending', received: 'Received', failed: 'Failed' };
-
-function paymentView(status: PaymentRow['status']): { label: string; tone: string } {
-  if (status === 'captured') return { label: 'Received', tone: 'border-green-700/30 text-green-700' };
-  if (status === 'failed') return { label: 'Failed', tone: 'border-rust-200 text-rust-600' };
-  return { label: 'Pending', tone: 'border-gold-400/50 text-gold-600' };
-}
-
-function PaymentsAdmin({ canEdit, onOpenOrders }: { canEdit: boolean; onOpenOrders: () => void }) {
-  const [ledger, setLedger] = useState<PaymentRow[]>([]);
-  const [ledgerError, setLedgerError] = useState(false);
-  const [filter, setFilter] = useState<PaymentFilter>('all');
-  const [query, setQuery] = useState('');
-  const [showSettings, setShowSettings] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const { data, error } = await supabase
-        .from('payments')
-        .select('id, order_id, amount, status, created_at, orders(order_number, full_name, email, payment_method, payment_status, payment_reference, status)')
-        .order('created_at', { ascending: false })
-        .limit(100);
-      if (cancelled) return;
-      if (error) { setLedgerError(true); return; }
-      const rows = (data ?? []) as unknown as { orders: PaymentOrder[] | null }[];
-      setLedger(rows.map((row) => ({ ...row, orders: row.orders?.[0] ?? null })) as unknown as PaymentRow[]);
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
-  const isPending = (row: PaymentRow) => row.status === 'created' || row.status === 'authorized';
-  const counts: Record<PaymentFilter, number> = {
-    all: ledger.length,
-    pending: ledger.filter(isPending).length,
-    received: ledger.filter((row) => row.status === 'captured').length,
-    failed: ledger.filter((row) => row.status === 'failed').length,
-  };
-  const receivedTotal = ledger.filter((row) => row.status === 'captured').reduce((sum, row) => sum + row.amount, 0);
-  const pendingTotal = ledger.filter(isPending).reduce((sum, row) => sum + row.amount, 0);
-  const q = query.trim().toLowerCase();
-  const visible = ledger.filter((row) => {
-    const matchesTab = filter === 'all' ? true : filter === 'pending' ? isPending(row) : row.status === filter;
-    if (!matchesTab) return false;
-    if (!q) return true;
-    const o = row.orders;
-    return (
-      (o?.order_number ?? '').toLowerCase().includes(q) ||
-      (o?.full_name ?? '').toLowerCase().includes(q) ||
-      (o?.payment_reference ?? '').toLowerCase().includes(q)
-    );
-  });
-
-  return (
-    <div className="space-y-6">
-      {/* Clean Payment KPI Cards */}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-sm">
-          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-emerald-800">Received Payments</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-emerald-950">{formatMoney(receivedTotal)}</p>
-          <p className="mt-0.5 text-xs text-emerald-700">{counts.received} verified transaction{counts.received === 1 ? '' : 's'}</p>
-        </div>
-        <button
-          type="button"
-          onClick={onOpenOrders}
-          className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-left shadow-sm transition-colors hover:border-amber-400"
-        >
-          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-amber-800">Pending Verification</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-amber-950">{formatMoney(pendingTotal)}</p>
-          <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-amber-800">
-            {counts.pending} awaiting approval in Orders <ArrowRight className="h-3 w-3" aria-hidden="true" />
-          </p>
-        </button>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-[0.65rem] font-bold uppercase tracking-wider text-slate-500">Failed / Rejected</p>
-          <p className="mt-1 font-heading text-2xl font-bold tabular-nums text-slate-900">{counts.failed}</p>
-          <p className="mt-0.5 text-xs text-slate-500">Out of {counts.all} total records</p>
-        </div>
-      </div>
-
-      {/* Collapsible Checkout Payment Configuration */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <button
-          onClick={() => setShowSettings((current) => !current)}
-          aria-expanded={showSettings}
-          className="flex w-full flex-wrap items-center justify-between gap-3 p-5 text-left transition-colors hover:bg-slate-50/70"
-        >
-          <span>
-            <span className="block text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">Gateway Configuration</span>
-            <span className="mt-0.5 block font-heading text-lg font-bold text-slate-900">UPI, WhatsApp &amp; Cash on Delivery Settings</span>
-            <span className="mt-0.5 block text-xs text-slate-500">Turn payment methods on/off and set your UPI ID or WhatsApp number.</span>
-          </span>
-          <span className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700">
-            {showSettings ? 'Hide Settings' : 'Edit Payment Settings'}
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showSettings ? 'rotate-180' : ''}`} aria-hidden="true" />
-          </span>
-        </button>
-        {showSettings && (
-          <div className="space-y-5 border-t border-slate-100 bg-slate-50/50 p-5 sm:p-6">
-            <PaymentSettingsEditor canEdit={canEdit} />
-          </div>
-        )}
-      </section>
-
-      {/* Minimalistic Transaction Ledger */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <div>
-            <h2 className="font-heading text-lg font-bold text-slate-900">Transaction Ledger</h2>
-            <p className="text-xs text-slate-500">All customer payments, newest first</p>
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
-              {PAYMENT_FILTERS.map((key) => (
-                <button
-                  key={key}
-                  onClick={() => setFilter(key)}
-                  className={`min-h-[34px] shrink-0 rounded-full border px-3 text-xs font-semibold transition-colors ${
-                    filter === key
-                      ? 'border-[#64152F] bg-[#64152F] text-white'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300'
-                  }`}
-                >
-                  {PAYMENT_FILTER_LABELS[key]} ({counts[key]})
-                </button>
-              ))}
-            </div>
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search order #, name, UTR…"
-              aria-label="Search payments"
-              className="min-h-[36px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#64152F] focus:bg-white focus:outline-none sm:w-52"
-            />
-          </div>
-        </div>
-        {ledgerError && <p className="m-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">Could not load the payment ledger. Use Refresh and try again.</p>}
-        <div className="hidden grid-cols-[1.4fr_0.8fr_0.8fr_1.2fr_1fr_0.8fr] gap-3 border-b border-slate-100 bg-slate-50 px-5 py-2.5 text-[0.65rem] font-bold uppercase tracking-wider text-slate-500 lg:grid">
-          <span>Order &amp; Customer</span><span>Amount</span><span>Method</span><span>UPI Reference</span><span>Date</span><span>Status</span>
-        </div>
-        <div className="divide-y divide-slate-100">
-          {visible.map((row) => {
-            const view = paymentView(row.status);
-            const order = row.orders;
-            return (
-              <div key={row.id} className="grid gap-1.5 px-4 py-3.5 text-sm hover:bg-slate-50/70 sm:px-5 lg:grid-cols-[1.4fr_0.8fr_0.8fr_1.2fr_1fr_0.8fr] lg:items-center lg:gap-3">
-                <span className="min-w-0">
-                  <span className="block truncate font-semibold text-slate-900">{order?.order_number ?? 'Order removed'}</span>
-                  <span className="block truncate text-xs text-slate-500">{order?.full_name ?? '—'}</span>
-                </span>
-                <span className="font-bold tabular-nums text-slate-900">{formatMoney(row.amount)}</span>
-                <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">{order?.payment_method?.replace(/_/g, ' ') ?? '—'}</span>
-                <span className="truncate font-mono text-xs text-slate-600">{order?.payment_reference ?? '—'}</span>
-                <span className="text-xs text-slate-500">{new Date(row.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, {new Date(row.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                <span><span className={`inline-block rounded-full border px-2.5 py-0.5 text-[0.68rem] font-semibold ${view.tone}`}>{view.label}</span></span>
-              </div>
-            );
-          })}
-          {visible.length === 0 && (
-            <p className="px-4 py-10 text-center text-sm text-slate-500">
-              {q ? 'No payments match your search.' : ledger.length === 0 ? 'No payments yet — transactions appear here as customers place orders.' : 'No payments match this filter.'}
-            </p>
-          )}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function ToggleSwitch({ checked, disabled, onChange, label }: { checked: boolean; disabled: boolean; onChange: (next: boolean) => void; label: string }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-colors disabled:opacity-50 ${
-        checked
-          ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-          : 'bg-slate-200 text-slate-600 hover:bg-slate-300'
-      }`}
-    >
-      <span className={`h-2 w-2 rounded-full ${checked ? 'bg-emerald-600' : 'bg-slate-500'}`} aria-hidden="true" />
-      {checked ? 'Active' : 'Off'}
-    </button>
-  );
-}
-
-function PaymentSettingsEditor({ canEdit }: { canEdit: boolean }) {
-  const [settings, setSettings] = useState<PaymentSettings | null>(null);
-  const [draft, setDraft] = useState<PaymentSettings | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchPaymentSettings()
-      .then((next) => {
-        if (!cancelled) { setSettings(next); setDraft(next); }
-      })
-      .catch(() => {
-        if (!cancelled) setLoadError(true);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, []);
-
-  if (loading) return <AdminSkeleton />;
-  if (loadError || !settings || !draft) return <EmptyAdmin text="Payment settings could not be loaded. Use Refresh and try again." />;
-
-  const patch = (update: Partial<PaymentSettings>) => setDraft((prev) => (prev ? { ...prev, ...update } : prev));
-
-  const save = async () => {
-    setBusy(true); setMessage(null); setSaveError(null);
-    const cleaned: PaymentSettings = {
-      ...draft,
-      upi_vpa: draft.upi_vpa.trim(),
-      upi_payee_name: draft.upi_payee_name.trim(),
-      whatsapp_number: draft.whatsapp_number.trim(),
-      cod_note: draft.cod_note.trim(),
-      payment_instructions: draft.payment_instructions.trim(),
-      cod_min_total: draft.cod_min_total !== null && draft.cod_min_total > 0 ? Math.round(draft.cod_min_total) : null,
-    };
-    try {
-      await updatePaymentSettings(cleaned);
-      setSettings(cleaned); setDraft(cleaned);
-      setMessage('Payment settings saved — checkout updates immediately.');
-    } catch {
-      setSaveError('Could not save. Check UPI ID (name@bank), WhatsApp number (10–15 digits), and COD minimum.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const codMinValue = draft.cod_min_total === null ? '' : String(draft.cod_min_total);
-
-  return (
-    <div className="space-y-4">
-      <div className="grid gap-4 lg:grid-cols-3">
-        {/* UPI Card */}
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-heading text-base font-bold text-slate-900">UPI Payment</h3>
-            <ToggleSwitch
-              checked={draft.upi_enabled}
-              disabled={!canEdit}
-              onChange={(v) => patch({ upi_enabled: v })}
-              label="Toggle UPI payments"
-            />
-          </div>
-          <div className="mt-3 space-y-3">
-            <label className="block text-xs font-semibold text-slate-600">
-              UPI ID (VPA)
-              <input value={draft.upi_vpa} disabled={!canEdit} maxLength={64} placeholder="shreeji@okhdfcbank" onChange={(e) => patch({ upi_vpa: e.target.value })} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#64152F] focus:bg-white focus:outline-none disabled:opacity-60" />
-            </label>
-            <label className="block text-xs font-semibold text-slate-600">
-              Payee Name
-              <input value={draft.upi_payee_name} disabled={!canEdit} maxLength={60} placeholder="SHREEJI" onChange={(e) => patch({ upi_payee_name: e.target.value })} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#64152F] focus:bg-white focus:outline-none disabled:opacity-60" />
-            </label>
-          </div>
-        </section>
-
-        {/* WhatsApp Card */}
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-heading text-base font-bold text-slate-900">WhatsApp Order</h3>
-            <ToggleSwitch
-              checked={draft.whatsapp_enabled}
-              disabled={!canEdit}
-              onChange={(v) => patch({ whatsapp_enabled: v })}
-              label="Toggle WhatsApp ordering"
-            />
-          </div>
-          <div className="mt-3 space-y-3">
-            <label className="block text-xs font-semibold text-slate-600">
-              WhatsApp Number (digits only)
-              <input value={draft.whatsapp_number} disabled={!canEdit} inputMode="numeric" maxLength={15} placeholder="919876543210" onChange={(e) => patch({ whatsapp_number: e.target.value.replace(/[^0-9]/g, '') })} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#64152F] focus:bg-white focus:outline-none disabled:opacity-60" />
-            </label>
-            <p className="text-[0.7rem] text-slate-400">Include country code (e.g. 91 followed by 10 digits).</p>
-          </div>
-        </section>
-
-        {/* COD Card */}
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-heading text-base font-bold text-slate-900">Cash on Delivery</h3>
-            <ToggleSwitch
-              checked={draft.cod_enabled}
-              disabled={!canEdit}
-              onChange={(v) => patch({ cod_enabled: v })}
-              label="Toggle Cash on Delivery"
-            />
-          </div>
-          <div className="mt-3 space-y-3">
-            <label className="block text-xs font-semibold text-slate-600">
-              Minimum Order for COD (₹)
-              <input value={codMinValue} disabled={!canEdit} inputMode="numeric" placeholder="Optional (e.g. 499)" onChange={(e) => { const num = Number(e.target.value.replace(/[^0-9]/g, '')); patch({ cod_min_total: e.target.value === '' || Number.isNaN(num) ? null : num }); }} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#64152F] focus:bg-white focus:outline-none disabled:opacity-60" />
-            </label>
-            <label className="block text-xs font-semibold text-slate-600">
-              Checkout Note (optional)
-              <input value={draft.cod_note} disabled={!canEdit} maxLength={300} placeholder="Pay via cash or UPI at delivery" onChange={(e) => patch({ cod_note: e.target.value })} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#64152F] focus:bg-white focus:outline-none disabled:opacity-60" />
-            </label>
-          </div>
-        </section>
-      </div>
-
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end">
-        <label className="flex-1 text-xs font-semibold text-slate-600">
-          Checkout Payment Instructions (optional)
-          <input value={draft.payment_instructions} disabled={!canEdit} maxLength={500} placeholder="Pay securely via UPI, WhatsApp, or Cash on Delivery." onChange={(e) => patch({ payment_instructions: e.target.value })} className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 focus:border-[#64152F] focus:bg-white focus:outline-none disabled:opacity-60" />
-        </label>
-        {canEdit && (
-          <button onClick={save} disabled={busy} className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-lg bg-[#64152F] px-5 text-xs font-bold text-white shadow-sm hover:bg-[#4C0F23] disabled:opacity-60">
-            {busy ? 'Saving…' : 'Save Payment Settings'}
-          </button>
-        )}
-      </div>
-
-      {message && <p className="text-xs font-semibold text-emerald-700" role="status">{message}</p>}
-      {saveError && <p className="text-xs font-semibold text-rose-600" role="alert">{saveError}</p>}
-    </div>
-  );
 }
 
 // EmptyAdmin moved to its own component file (imported above).

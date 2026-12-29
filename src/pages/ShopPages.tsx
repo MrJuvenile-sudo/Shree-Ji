@@ -30,10 +30,10 @@ function ShopHeader({
   crumbs: { label: string; to?: string }[];
 }) {
   return (
-    <div className="hidden bg-indigo-900 lg:block">
-      <div className="container-site py-8">
-        <nav aria-label="Breadcrumb" className="mb-2.5">
-          <ol className="flex flex-wrap items-center gap-1 text-xs text-ivory-200/70">
+    <div className="bg-indigo-900">
+      <div className="container-site py-4 sm:py-7">
+        <nav aria-label="Breadcrumb" className="mb-1.5 sm:mb-2">
+          <ol className="flex flex-wrap items-center gap-1 text-[0.68rem] text-ivory-200/70 sm:text-xs">
             {crumbs.map((b, i) => (
               <li key={i} className="flex items-center gap-1">
                 {b.to ? (
@@ -48,8 +48,8 @@ function ShopHeader({
             ))}
           </ol>
         </nav>
-        <h1 className="font-heading text-3xl font-bold text-ivory-100 xl:text-4xl">{title}</h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ivory-200/80">{intro}</p>
+        <h1 className="font-heading text-2xl font-bold text-ivory-100 sm:text-3xl xl:text-4xl">{title}</h1>
+        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ivory-200/80 sm:mt-1.5 sm:text-sm line-clamp-2">{intro}</p>
       </div>
     </div>
   );
@@ -93,11 +93,28 @@ export function ProductListing({
   showFilters = true,
 }: ListingProps) {
   const [products, setProducts] = useState<Product[] | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [hasVrindavan, setHasVrindavan] = useState(false);
   const [suggested, setSuggested] = useState<Product[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [quickView, setQuickView] = useState<Product | null>(null);
   const [params, setParams] = useSearchParams();
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([fetchCategories(), fetchProducts({ vrindavan: true, limit: 1 })])
+      .then(([cats, vr]) => {
+        if (!cancelled) {
+          setCategories(cats);
+          setHasVrindavan(vr.length > 0);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useSeo({
     title: searchQuery ? `Search “${searchQuery}” — SHREEJI` : `${title} — SHREEJI`,
@@ -155,59 +172,101 @@ export function ProductListing({
         crumbs={[{ label: 'Home', to: '/' }, ...crumbs.slice(0, -1), crumbs[crumbs.length - 1]]}
       />
 
-      {/* Compact single-row filter & sort toolbar */}
+      {/* Category chips + Filter & Sort toolbar */}
       {showFilters && (
         <div className="border-b border-slate-200 bg-white">
-          <div className="container-site flex flex-col gap-2.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:py-3">
-            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Filter products">
-              {!audience && AUDIENCE_FILTERS.map((f) => {
-                const active = (f.id || undefined) === fit;
-                return (
-                  <button
-                    key={f.id || 'all'}
-                    onClick={() => setParam('fit', f.id)}
-                    aria-pressed={active}
-                    className={`min-h-[34px] shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors sm:min-h-[38px] sm:px-4 ${
-                      active
-                        ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-sm'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 hover:bg-white'
+          <div className="container-site space-y-2.5 py-2.5 sm:py-3">
+            {categories.length > 0 && !searchQuery && (
+              <nav className="no-scrollbar flex items-center gap-1.5 overflow-x-auto" aria-label="Shop categories">
+                <Link
+                  to="/shop"
+                  className={`min-h-[34px] shrink-0 inline-flex items-center rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                    !categoryId && !vrindavan && !collectionId && !audience
+                      ? 'border-[#64152F] bg-[#64152F] text-ivory-100 shadow-sm'
+                      : 'border-gold-400/35 bg-ivory-100 text-indigo-800 hover:border-gold-500'
+                  }`}
+                >
+                  All Pieces
+                </Link>
+                {categories.map((cat) => (
+                  <Link
+                    key={cat.id}
+                    to={`/shop/category/${cat.slug}`}
+                    className={`min-h-[34px] shrink-0 inline-flex items-center rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                      categoryId === cat.id
+                        ? 'border-[#64152F] bg-[#64152F] text-ivory-100 shadow-sm'
+                        : 'border-gold-400/35 bg-ivory-100 text-indigo-800 hover:border-gold-500'
                     }`}
                   >
-                    {f.label}
-                  </button>
-                );
-              })}
-              <button
-                onClick={() => setParam('instock', inStock ? '' : '1')}
-                aria-pressed={inStock}
-                className={`min-h-[34px] shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors sm:min-h-[38px] sm:px-4 ${
-                  inStock
-                    ? 'border-gold-500 bg-gold-400 text-indigo-900 shadow-sm'
-                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 hover:bg-white'
-                }`}
-              >
-                In stock
-              </button>
-            </div>
+                    {cat.label}
+                  </Link>
+                ))}
+                {hasVrindavan && (
+                  <Link
+                    to="/collections/vrindavan"
+                    className={`min-h-[34px] shrink-0 inline-flex items-center rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                      vrindavan
+                        ? 'border-[#64152F] bg-[#64152F] text-ivory-100 shadow-sm'
+                        : 'border-gold-400/40 bg-gold-400/15 text-indigo-900 hover:border-gold-500'
+                    }`}
+                  >
+                    Vrindavan
+                  </Link>
+                )}
+              </nav>
+            )}
 
-            <div className="flex items-center justify-between gap-3 sm:justify-end">
-              {!loading && products && (
-                <span className="text-xs font-medium text-slate-500">
-                  {products.length} piece{products.length === 1 ? '' : 's'}
-                </span>
-              )}
-              <div className="shrink-0">
-                <label htmlFor="sort" className="sr-only">Sort products</label>
-                <select
-                  id="sort"
-                  value={sort}
-                  onChange={(e) => setParam('sort', e.target.value)}
-                  className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 focus:border-indigo-700 focus:bg-white focus:outline-none sm:min-h-[38px] sm:text-sm"
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Filter products">
+                {!audience && AUDIENCE_FILTERS.map((f) => {
+                  const active = (f.id || undefined) === fit;
+                  return (
+                    <button
+                      key={f.id || 'all'}
+                      onClick={() => setParam('fit', f.id)}
+                      aria-pressed={active}
+                      className={`min-h-[34px] shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors sm:min-h-[38px] sm:px-4 ${
+                        active
+                          ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-sm'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 hover:bg-white'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+                <button
+                  onClick={() => setParam('instock', inStock ? '' : '1')}
+                  aria-pressed={inStock}
+                  className={`min-h-[34px] shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors sm:min-h-[38px] sm:px-4 ${
+                    inStock
+                      ? 'border-gold-500 bg-gold-400 text-indigo-900 shadow-sm'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 hover:bg-white'
+                  }`}
                 >
-                  {SORTS.map((s) => (
-                    <option key={s.id} value={s.id}>{s.label}</option>
-                  ))}
-                </select>
+                  In stock
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 sm:justify-end">
+                {!loading && products && (
+                  <span className="text-xs font-medium text-slate-500">
+                    {products.length} piece{products.length === 1 ? '' : 's'}
+                  </span>
+                )}
+                <div className="shrink-0">
+                  <label htmlFor="sort" className="sr-only">Sort products</label>
+                  <select
+                    id="sort"
+                    value={sort}
+                    onChange={(e) => setParam('sort', e.target.value)}
+                    className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 focus:border-indigo-700 focus:bg-white focus:outline-none sm:min-h-[38px] sm:text-sm"
+                  >
+                    {SORTS.map((s) => (
+                      <option key={s.id} value={s.id}>{s.label}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
           </div>
@@ -245,7 +304,7 @@ export function ProductListing({
               body={
                 searchQuery
                   ? 'Try a different keyword or explore suggested collections and pieces below.'
-                  : 'No products match this view right now. Everything is being prepared with care.'
+                  : 'No products match this view right now. Browse our live collection below.'
               }
             />
             {searchQuery && suggested.length > 0 && (
@@ -263,7 +322,7 @@ export function ProductListing({
           </div>
         )}
         {!loading && !error && products && products.length > 0 && (
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-5 lg:grid-cols-4">
             {products.map((p) => (
               <DbProductCard key={p.id} product={p} onQuickView={setQuickView} />
             ))}

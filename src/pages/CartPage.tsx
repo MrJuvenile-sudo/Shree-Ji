@@ -1,11 +1,15 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, Lock } from 'lucide-react';
+import { Minus, Plus, Trash2, ShoppingBag, ArrowRight, Lock, MapPin } from 'lucide-react';
 import { useStore } from '@/lib/store-context';
-import { FREE_SHIPPING_THRESHOLD, FREE_SHIPPING_PROGRESS } from '@/lib/cart';
+import { evaluateShippingAndPincode, FREE_SHIPPING_PROGRESS } from '@/lib/cart';
+import { useBusinessSettings } from '@/lib/settings';
 import { productImageUrl } from '@/lib/products';
 
 export default function CartPage() {
   const { cart, updateQuantity, removeFromCart, totals, count, clearCart } = useStore();
+  const { settings } = useBusinessSettings();
+  const [pinCheck, setPinCheck] = useState('');
   const navigate = useNavigate();
 
   if (cart.length === 0) {
@@ -27,8 +31,19 @@ export default function CartPage() {
     );
   }
 
-  const remaining = FREE_SHIPPING_THRESHOLD - totals.subtotal;
-  const progress = FREE_SHIPPING_PROGRESS(totals.subtotal);
+  const freeThreshold = settings.free_shipping_threshold;
+  const remaining = Math.max(0, freeThreshold - totals.subtotal);
+  const progress = FREE_SHIPPING_PROGRESS(totals.subtotal, freeThreshold);
+  const validPin = /^[1-9][0-9]{5}$/.test(pinCheck.trim());
+  const pinEval = evaluateShippingAndPincode(
+    totals.subtotal,
+    cart.length > 0,
+    validPin ? pinCheck.trim() : '',
+    { shippingFee: settings.shipping_fee, freeShippingThreshold: settings.free_shipping_threshold },
+    settings.pincode_rules
+  );
+  const displayShipping = validPin ? pinEval.shippingTotal : totals.shipping;
+  const displayTotal = totals.subtotal + displayShipping;
 
   return (
     <div className="min-h-screen bg-slate-50/70 pb-36 animate-fade-in lg:pb-14">
@@ -159,16 +174,40 @@ export default function CartPage() {
                 <dd className="tabular-nums">₹{totals.subtotal.toLocaleString('en-IN')}</dd>
               </div>
               <div className="flex justify-between text-slate-600">
-                <dt>Shipping</dt>
-                <dd className={totals.shipping === 0 ? 'font-semibold text-emerald-700' : 'tabular-nums'}>
-                  {totals.shipping === 0 ? 'FREE' : `₹${totals.shipping}`}
+                <dt>Shipping{pinEval.pincodeSurcharge > 0 ? ' (incl. pincode rule)' : ''}</dt>
+                <dd className={displayShipping === 0 ? 'font-semibold text-emerald-700' : 'tabular-nums'}>
+                  {displayShipping === 0 ? 'FREE' : `₹${displayShipping}`}
                 </dd>
               </div>
               <div className="flex justify-between border-t border-slate-200 pt-3 text-base font-bold text-slate-900">
                 <dt>Total Payable</dt>
-                <dd className="tabular-nums">₹{totals.total.toLocaleString('en-IN')}</dd>
+                <dd className="tabular-nums">₹{displayTotal.toLocaleString('en-IN')}</dd>
               </div>
             </dl>
+            <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+              <label htmlFor="cart-pin" className="flex items-center gap-1.5 text-[0.68rem] font-semibold text-slate-600">
+                <MapPin className="h-3.5 w-3.5 text-[#64152F]" aria-hidden="true" />
+                Check Pincode Shipping &amp; COD
+              </label>
+              <input
+                id="cart-pin"
+                inputMode="numeric"
+                maxLength={6}
+                value={pinCheck}
+                onChange={(e) => setPinCheck(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                placeholder="Enter 6-digit pincode"
+                className="mt-1.5 min-h-[36px] w-full rounded border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+              />
+              {validPin && (
+                <p className={`mt-1.5 text-[0.68rem] ${pinEval.serviceable ? 'text-emerald-700' : 'text-rose-600'}`}>
+                  {!pinEval.serviceable
+                    ? pinEval.serviceabilityReason
+                    : pinEval.codAllowedForPin
+                      ? 'Delivery available (UPI, WhatsApp & COD eligible).'
+                      : 'Delivery available (COD unavailable for this pincode).'}
+                </p>
+              )}
+            </div>
             <p className="mt-2.5 text-xs text-slate-500">
               All taxes included. Coupon codes can be applied on the next step.
             </p>

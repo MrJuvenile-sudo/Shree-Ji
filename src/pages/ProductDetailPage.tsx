@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ChevronRight, Minus, Plus, ShoppingBag, RefreshCcw, Truck, MapPin, MessageCircle, ShieldCheck } from 'lucide-react';
-import { usePaymentSettings } from '@/lib/settings';
+import { useBusinessSettings } from '@/lib/settings';
 import { buildProductWhatsAppMessage, buildWhatsAppChatUrl } from '@/lib/whatsapp';
 import {
+  effectivePrice,
   fetchProductBySlug,
   fetchRelatedProducts,
+  fetchVerifiedPriorPrices,
+  imageSrcSet,
   productImageUrl,
   stockState,
-  isOnSale,
-  effectivePrice,
   type Product,
   type ProductImage,
 } from '@/lib/products';
@@ -17,10 +18,9 @@ import { ErrorState } from '@/components/CatalogUI';
 import { supabase } from '@/lib/supabase';
 import { useSeo } from '@/lib/seo';
 import ProductCarousel from '@/components/ProductCarousel';
+import { ReviewsSection } from '@/components/ReviewsSection';
+import { evaluateShippingAndPincode } from '@/lib/cart';
 import { useStore } from '@/lib/store-context';
-
-const DEMO_NOTE =
-  'Sample catalogue piece — check fabric, fit and size specifications before ordering.';
 
 function DetailSkeleton() {
   return (
@@ -40,8 +40,9 @@ export default function ProductDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const { addToCart } = useStore();
-  const paymentSettings = usePaymentSettings();
+  const { settings } = useBusinessSettings();
   const [product, setProduct] = useState<Product | null>(null);
+  const [verifiedPriorPrice, setVerifiedPriorPrice] = useState<number | null>(null);
   const [gallery, setGallery] = useState<ProductImage[]>([]);
   const [activeImage, setActiveImage] = useState(0);
   const [related, setRelated] = useState<Product[]>([]);
@@ -114,8 +115,10 @@ export default function ProductDetailPage() {
             );
           const firstAvailable = (p.product_variants ?? []).find((v) => v.stock > 0);
           if (firstAvailable) setSize(firstAvailable.size);
-          const rel = await fetchRelatedProducts(p.category_id, p.id);
+          const rel = await fetchRelatedProducts(p);
           if (!cancelled) setRelated(rel);
+          const priors = await fetchVerifiedPriorPrices();
+          if (!cancelled) setVerifiedPriorPrice(priors[p.id] ?? null);
         }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Could not load this product.');
@@ -133,15 +136,19 @@ export default function ProductDetailPage() {
   const variants = useMemo(() => product?.product_variants ?? [], [product]);
   const selectedVariant = variants.find((v) => v.size === size) ?? null;
   const state = product ? stockState(product) : 'in_stock';
-  const onSale = product ? isOnSale(product) : false;
+  const currentPrice = product ? effectivePrice(product) : 0;
+  const onSale = Boolean(product && verifiedPriorPrice && verifiedPriorPrice > currentPrice);
 
   const seoProduct = product;
+  const resolvedDescription =
+    seoProduct?.description?.trim() || settings.default_product_description.trim() || '';
+
   useSeo({
     title: seoProduct
       ? `${seoProduct.name} — SHREEJI`
       : 'Product — SHREEJI',
     description:
-      seoProduct?.description ??
+      resolvedDescription ||
       'Devotional fashion inspired by Radha Rani, Shri Krishna and Vrindavan. Divine Craft, Timeless Grace.',
     image: seoProduct ? productImageUrl(seoProduct.image_url) : undefined,
     jsonLd: seoProduct
@@ -149,10 +156,11 @@ export default function ProductDetailPage() {
           '@context': 'https://schema.org',
           '@type': 'Product',
           name: seoProduct.name,
-          description: seoProduct.description ?? undefined,
+          description: resolvedDescription || undefined,
           image: productImageUrl(seoProduct.image_url),
           brand: { '@type': 'Brand', name: 'SHREEJI' },
           color: seoProduct.colour,
+          sku: seoProduct.product_variants?.[0]?.sku ?? undefined,
           offers: {
             '@type': 'Offer',
             priceCurrency: 'INR',
@@ -173,9 +181,32 @@ export default function ProductDetailPage() {
       setPincodeMsg('Enter a valid 6-digit Indian pincode.');
       return;
     }
-    setPincodeMsg(
-      'Serviceable — delivery estimates and COD availability will be confirmed at checkout.'
+    const evalPin = evaluateShippingAndPincode(
+      currentPrice,
+      true,
+      pincode,
+      {
+        shippingFee: settings.shipping_fee,
+        freeShippingThreshold: settings.free_shipping_threshold,
+      },
+      settings.pincode_rules
     );
+    if (!evalPin.serviceable) {
+      setPincodeMsg(evalPin.serviceabilityReason ?? 'Delivery is currently unavailable to this pincode.');
+      return;
+    }
+    const parts: string[] = [
+      evalPin.shippingTotal === 0
+        ? 'Serviceable · FREE shipping on this piece'
+        : `Serviceable · Estimated shipping ₹${evalPin.shippingTotal}`,
+    ];
+    if (evalPin.pincodeSurcharge > 0) {
+      parts.push(`(includes ₹${evalPin.pincodeSurcharge} remote pincode surcharge)`);
+    }
+    if (!evalPin.codAllowedForPin && settings.cod_enabled) {
+      parts.push('· COD unavailable for this pincode (UPI/WhatsApp open)');
+    }
+    setPincodeMsg(parts.join(' '));
   };
 
   if (loading) return <DetailSkeleton />;
@@ -214,14 +245,17 @@ export default function ProductDetailPage() {
 
   const audienceLabel =
     product.audience === 'unisex' ? 'Unisex' : product.audience === 'men' ? "Men's" : "Women's";
-  const detailRows: [string, string][] = [
-    ['Fabric', product.fabric ?? '100% Combed Ring-Spun Cotton'],
-    ['GSM', product.gsm != null ? String(product.gsm) : '220 GSM (Heavyweight)'],
-    ['Fit', product.fit ?? (product.category_id && category?.slug === 'bags' ? 'One size tote' : 'Regular — see size guide')],
-    ['Print method', product.print_method ?? 'High-Density DTG / Screen Print'],
-    ['Wash care', product.wash_care ?? 'Cold gentle wash, dry in shade, iron inside-out'],
-    ['Country of origin', product.country_of_origin],
-  ];
+  const detailRows: [string, string][] = (
+    [
+      ['Fabric', product.fabric?.trim()],
+      ['GSM', product.gsm != null ? `${product.gsm} GSM` : ''],
+      ['Fit', product.fit?.trim()],
+      ['Print method', product.print_method?.trim()],
+      ['Wash care', product.wash_care?.trim()],
+      ['Quality details', product.quality_details?.trim()],
+      ['Country of origin', product.country_of_origin?.trim()],
+    ] as [string, string | undefined][]
+  ).filter((row): row is [string, string] => Boolean(row[1]));
 
   return (
     <div className="animate-fade-in pb-36 lg:pb-0">
@@ -255,24 +289,27 @@ export default function ProductDetailPage() {
             {gallery.length > 0 ? (
               <img
                 src={productImageUrl(gallery[Math.min(activeImage, gallery.length - 1)].storage_path)}
+                srcSet={imageSrcSet(productImageUrl(gallery[Math.min(activeImage, gallery.length - 1)].storage_path), [480, 720, 960])}
+                sizes="(max-width: 1024px) 100vw, 50vw"
                 alt={`${product.name} — ${product.colour}`}
-                fetchPriority="high"
+                width={720}
+                height={900}
+                {...({ fetchpriority: 'high' } as Record<string, string>)}
                 loading="eager"
                 className="absolute inset-0 h-full w-full object-cover"
               />
             ) : (
               <img
                 src={productImageUrl(product.image_url)}
-                alt={`${product.name} — ${product.colour}${product.is_demo ? ', placeholder image' : ''}`}
-                fetchPriority="high"
+                srcSet={imageSrcSet(productImageUrl(product.image_url), [480, 720, 960])}
+                sizes="(max-width: 1024px) 100vw, 50vw"
+                alt={`${product.name} — ${product.colour}`}
+                width={720}
+                height={900}
+                {...({ fetchpriority: 'high' } as Record<string, string>)}
                 loading="eager"
                 className="absolute inset-0 h-full w-full object-cover"
               />
-            )}
-            {product.is_demo && (
-              <span className="absolute left-4 top-4 bg-gold-400 px-2.5 py-1 text-[0.65rem] font-semibold uppercase tracking-widest2 text-indigo-900">
-                Demo product
-              </span>
             )}
           </div>
           {gallery.length > 1 && (
@@ -296,23 +333,19 @@ export default function ProductDetailPage() {
 
         {/* Buy panel */}
         <div>
-          <p className="eyebrow text-gold-600">{product.theme_line}</p>
+          {product.theme_line && <p className="eyebrow text-gold-600">{product.theme_line}</p>}
           <h1 className="mt-2 font-heading text-4xl leading-tight text-indigo-800 sm:text-5xl">
             {product.name}
           </h1>
           <p className="mt-4 text-xl">
-            {onSale ? (
+            {onSale && verifiedPriorPrice ? (
               <>
-                <span className="font-medium text-rust-600">₹{effectivePrice(product).toLocaleString('en-IN')}</span>{' '}
-                <span className="text-indigo-400 line-through">₹{product.price.toLocaleString('en-IN')}</span>{' '}
+                <span className="font-medium text-rust-600">₹{currentPrice.toLocaleString('en-IN')}</span>{' '}
+                <span className="text-indigo-400 line-through">₹{verifiedPriorPrice.toLocaleString('en-IN')}</span>{' '}
                 <span className="text-xs font-medium uppercase tracking-widest2 text-green-700">Sale</span>
               </>
             ) : (
-              <>
-                <span className="font-medium text-indigo-800">₹{product.price.toLocaleString('en-IN')}</span>{' '}
-                <span className="text-indigo-400 line-through">₹{product.mrp.toLocaleString('en-IN')}</span>{' '}
-                <span className="text-xs text-indigo-400">MRP incl. of taxes</span>
-              </>
+              <span className="font-medium text-indigo-800">₹{currentPrice.toLocaleString('en-IN')}</span>
             )}
           </p>
           <p className="mt-1 text-sm text-indigo-500">
@@ -393,11 +426,11 @@ export default function ProductDetailPage() {
                     Buy Now
                   </button>
                 </div>
-                {paymentSettings?.whatsapp_enabled && paymentSettings?.whatsapp_number && canBuy && (
+                {settings.whatsapp_enabled && settings.whatsapp_number && canBuy && (
                   <a
                     href={buildWhatsAppChatUrl(
-                      paymentSettings.whatsapp_number,
-                      buildProductWhatsAppMessage(product, selectedVariant.size, qty)
+                      settings.whatsapp_number,
+                      buildProductWhatsAppMessage(product, selectedVariant.size, qty, settings)
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -414,11 +447,32 @@ export default function ProductDetailPage() {
           <div className="mt-6 space-y-3 border-t border-gold-400/30 pt-5 text-sm">
             <div className="flex items-center gap-2 rounded-sm border border-gold-400/25 bg-cream-200/50 px-3 py-2 text-xs font-medium text-indigo-800">
               <ShieldCheck className="h-4 w-4 shrink-0 text-green-700" aria-hidden="true" />
-              <span>100% Secure Checkout · UPI, WhatsApp Order &amp; COD Available</span>
+              <span>
+                Secure Checkout
+                {[
+                  settings.upi_enabled && settings.upi_vpa ? 'UPI' : '',
+                  settings.whatsapp_enabled && settings.whatsapp_number ? 'WhatsApp' : '',
+                  settings.cod_enabled ? 'Cash on Delivery' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+                  ? ` · ${[
+                      settings.upi_enabled && settings.upi_vpa ? 'UPI' : '',
+                      settings.whatsapp_enabled && settings.whatsapp_number ? 'WhatsApp' : '',
+                      settings.cod_enabled ? 'Cash on Delivery' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}`
+                  : ''}
+              </span>
             </div>
             <div className="flex items-center gap-2 text-indigo-600">
               <Truck className="h-4 w-4 text-gold-600" aria-hidden="true" />
-              <span>Fast Pan-India delivery · Free shipping on orders ₹999+.</span>
+              <span>
+                {settings.free_shipping_threshold <= 0
+                  ? 'Free shipping on all orders.'
+                  : `Pan-India delivery · Free shipping on orders ₹${settings.free_shipping_threshold.toLocaleString('en-IN')}+.`}
+              </span>
             </div>
             <div className="flex items-center gap-2 text-indigo-600">
               <RefreshCcw className="h-4 w-4 text-gold-600" aria-hidden="true" />
@@ -450,44 +504,46 @@ export default function ProductDetailPage() {
             </div>
             {pincodeMsg && <p className="text-xs text-indigo-500" aria-live="polite">{pincodeMsg}</p>}
           </div>
-
-          {product.is_demo && (
-            <p className="mt-5 bg-gold-50 px-4 py-3 text-xs leading-relaxed text-indigo-500">
-              {DEMO_NOTE}
-            </p>
-          )}
         </div>
       </div>
 
       {/* Details: story, shloka, fabric */}
       <div className="container-site grid gap-10 py-10 lg:grid-cols-2 lg:gap-16">
-        <section aria-labelledby="story-heading">
-          <h2 id="story-heading" className="font-heading text-2xl text-indigo-800">The Design</h2>
-          <span className="mt-3 block h-px w-12 bg-gold-400" aria-hidden="true" />
-          <p className="mt-4 text-sm leading-relaxed text-indigo-600">
-            {product.description ?? 'Crafted in devotional elegance with breathable combed cotton and fade-resistant artwork.'}
-          </p>
-          <h3 className="mt-8 font-heading text-xl text-indigo-800">Meaning Behind the Design</h3>
-          <p className="mt-3 text-sm leading-relaxed text-indigo-600">
-            {product.design_story ?? 'Inspired by the sacred artistry and devotion of Braj & Vrindavan.'}
-          </p>
-          {product.shloka_text && (
-            <figure className="mt-6 border-l-2 border-gold-400 pl-5">
-              <blockquote>
-                <p className="font-devanagari text-lg leading-relaxed text-indigo-800">{product.shloka_text}</p>
-                {product.shloka_transliteration && (
-                  <p className="mt-2 text-sm italic text-indigo-600">{product.shloka_transliteration}</p>
+        {(Boolean(product.description?.trim() || settings.default_product_description.trim()) ||
+          Boolean(product.design_story?.trim()) ||
+          Boolean(product.shloka_text?.trim())) && (
+          <section aria-labelledby="story-heading">
+            <h2 id="story-heading" className="font-heading text-2xl text-indigo-800">The Design</h2>
+            <span className="mt-3 block h-px w-12 bg-gold-400" aria-hidden="true" />
+            {(product.description?.trim() || settings.default_product_description.trim()) && (
+              <p className="mt-4 text-sm leading-relaxed text-indigo-600">
+                {product.description?.trim() || settings.default_product_description.trim()}
+              </p>
+            )}
+            {product.design_story?.trim() && (
+              <>
+                <h3 className="mt-8 font-heading text-xl text-indigo-800">Meaning Behind the Design</h3>
+                <p className="mt-3 text-sm leading-relaxed text-indigo-600">{product.design_story}</p>
+              </>
+            )}
+            {product.shloka_text?.trim() && (
+              <figure className="mt-6 border-l-2 border-gold-400 pl-5">
+                <blockquote>
+                  <p className="font-devanagari text-lg leading-relaxed text-indigo-800">{product.shloka_text}</p>
+                  {product.shloka_transliteration && (
+                    <p className="mt-2 text-sm italic text-indigo-600">{product.shloka_transliteration}</p>
+                  )}
+                  {product.shloka_translation && (
+                    <p className="mt-2 text-sm text-indigo-600">{product.shloka_translation}</p>
+                  )}
+                </blockquote>
+                {product.shloka_source && (
+                  <figcaption className="mt-3 text-xs text-indigo-400">Source: {product.shloka_source}</figcaption>
                 )}
-                {product.shloka_translation && (
-                  <p className="mt-2 text-sm text-indigo-600">{product.shloka_translation}</p>
-                )}
-              </blockquote>
-              {product.shloka_source && (
-                <figcaption className="mt-3 text-xs text-indigo-400">Source: {product.shloka_source}</figcaption>
-              )}
-            </figure>
-          )}
-        </section>
+              </figure>
+            )}
+          </section>
+        )}
 
         <section aria-labelledby="specs-heading">
           <h2 id="specs-heading" className="font-heading text-2xl text-indigo-800">Details & Care</h2>
@@ -515,7 +571,8 @@ export default function ProductDetailPage() {
         </section>
       </div>
 
-      {/* Reviews — hidden until real ones exist, per spec */}
+      {/* Verified Buyer Reviews */}
+      <ReviewsSection productId={product.id} productName={product.name} />
       {/* Related products */}
       {related.length > 0 && (
         <section className="bg-ivory-100 py-14" aria-labelledby="related-heading">

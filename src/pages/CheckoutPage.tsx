@@ -5,10 +5,9 @@ import { AmazonPayLogo, GPayLogo, PaytmLogo, PhonePeLogo, UpiAppsLogo } from '@/
 import { useStore } from '@/lib/store-context';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
-import { usePaymentSettings } from '@/lib/settings';
+import { isValidUpiVpa, useBusinessSettings } from '@/lib/settings';
 import { productImageUrl } from '@/lib/products';
-import { FREE_SHIPPING_THRESHOLD, SHIPPING_FEE } from '@/lib/cart';
-import { AuthForm } from '@/pages/SimplePages';
+import { evaluateShippingAndPincode } from '@/lib/cart';
 
 interface FormState {
   full_name: string;
@@ -83,9 +82,9 @@ function loadCheckoutDraft(): Partial<CheckoutDraft> {
 
 export default function CheckoutPage() {
   const { user, loading: authLoading } = useAuth();
-  const { cart, count, totals, clearCart } = useStore();
+  const { cart, totals, clearCart } = useStore();
   const navigate = useNavigate();
-  const paymentSettings = usePaymentSettings();
+  const { settings } = useBusinessSettings();
   const [initialDraft] = useState(() => loadCheckoutDraft());
   const [form, setForm] = useState<FormState>(() => ({ ...EMPTY, ...(initialDraft.form ?? {}) }));
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
@@ -148,19 +147,37 @@ export default function CheckoutPage() {
     }
   }, [form, coupon, couponState, method]);
 
-  const upiAvailable = (paymentSettings?.upi_enabled ?? false) && Boolean(paymentSettings?.upi_vpa.trim());
-  const whatsappAvailable = (paymentSettings?.whatsapp_enabled ?? false) && Boolean(paymentSettings?.whatsapp_number.trim());
-  const codAvailable = paymentSettings?.cod_enabled ?? false;
+  const upiAvailable = settings.upi_enabled && isValidUpiVpa(settings.upi_vpa);
+  const whatsappAvailable = settings.whatsapp_enabled && Boolean(settings.whatsapp_number.trim());
+  const codAvailable = settings.cod_enabled;
 
-  // Server computes shipping and the COD minimum on the POST-DISCOUNT amount.
   const discount = couponState.status === 'valid' ? couponState.discount : 0;
   const payable = Math.max(0, totals.subtotal - discount);
-  const shipping = payable >= FREE_SHIPPING_THRESHOLD ? 0 : totals.subtotal > 0 ? SHIPPING_FEE : 0;
-  const displayTotals = { subtotal: totals.subtotal, discount, shipping, total: payable + shipping };
-  const codBlocked =
-    codAvailable &&
-    paymentSettings?.cod_min_total != null &&
-    payable < (paymentSettings.cod_min_total as number);
+  const shippingEval = evaluateShippingAndPincode(
+    payable,
+    totals.subtotal > 0,
+    form.pincode,
+    {
+      shippingFee: settings.shipping_fee,
+      freeShippingThreshold: settings.free_shipping_threshold,
+    },
+    settings.pincode_rules
+  );
+  const shipping = shippingEval.shippingTotal;
+  const codTooLow =
+    codAvailable && settings.cod_min_total != null && payable < settings.cod_min_total;
+  const codTooHigh =
+    codAvailable && settings.cod_max_total != null && payable > settings.cod_max_total;
+  const codBlockedByPin = codAvailable && !shippingEval.codAllowedForPin;
+  const codBlocked = codTooLow || codTooHigh || codBlockedByPin;
+  const codFee = method === 'cod' && codAvailable && !codBlocked ? settings.cod_fee : 0;
+  const displayTotals = {
+    subtotal: totals.subtotal,
+    discount,
+    shipping,
+    codFee,
+    total: payable + shipping + codFee,
+  };
 
   const fallbackMethod: PaymentMethod | null = upiAvailable
     ? 'upi'
@@ -219,6 +236,9 @@ export default function CheckoutPage() {
     if (submitting) return;
     setServerError(null);
     const errs = validate(form);
+    if (!errs.pincode && !shippingEval.serviceable) {
+      errs.pincode = shippingEval.serviceabilityReason ?? `Delivery is currently unavailable to pincode ${form.pincode.trim()}.`;
+    }
     setErrors(errs);
     const firstErrKey = Object.keys(errs)[0] as keyof FormState | undefined;
     if (firstErrKey) {
@@ -270,6 +290,7 @@ export default function CheckoutPage() {
         message.includes('Too many requests') ||
         message.includes('not available') ||
         message.includes('not configured') ||
+        message.includes('Delivery is currently unavailable') ||
         message.includes('stock') ||
         message.includes('Coupon') ||
         message.includes('coupon') ||
@@ -313,37 +334,6 @@ export default function CheckoutPage() {
     );
   }
 
-  if (!user) {
-    return (
-      <div className="min-h-screen bg-slate-50/80 py-8 animate-fade-in sm:py-12">
-        <div className="container-site max-w-xl">
-          <div className="mb-5 rounded-xl border border-indigo-200 bg-white p-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-[0.68rem] font-bold uppercase tracking-wider text-[#64152F]">
-                  Step 1 of Checkout · Secure Account Required
-                </p>
-                <h1 className="mt-1 font-heading text-xl font-bold text-slate-900 sm:text-2xl">
-                  Sign in or Create Account to Order
-                </h1>
-                <p className="mt-1 text-xs text-slate-600">
-                  Your bag ({count} item{count === 1 ? '' : 's'}) is saved. Sign in so your order, live tracking &amp; GST invoice attach safely to your account.
-                </p>
-              </div>
-              <Link to="/cart" className="btn-outline min-h-[36px] rounded-lg px-3 text-xs">
-                Back to Bag
-              </Link>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-            <AuthForm />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const field = (key: keyof FormState, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}, optional = false) => (
     <div>
       <label htmlFor={`checkout-${key}`} className="mb-1.5 block text-xs font-semibold text-slate-700">
@@ -366,9 +356,15 @@ export default function CheckoutPage() {
   );
 
   const methodOptions: { id: PaymentMethod; label: string; badge: string; hint: string; Icon: typeof Smartphone }[] = [];
-  if (upiAvailable) methodOptions.push({ id: 'upi', label: 'UPI Payment', badge: 'Instant · Zero Fee', hint: 'QR Code, Google Pay, PhonePe, Paytm, Amazon Pay & all UPI apps', Icon: Smartphone });
-  if (whatsappAvailable) methodOptions.push({ id: 'whatsapp', label: 'WhatsApp Order', badge: 'Personal Support', hint: 'Confirm and complete your order directly on WhatsApp', Icon: MessageCircle });
-  if (codAvailable) methodOptions.push({ id: 'cod', label: 'Cash on Delivery', badge: 'Pay at Door', hint: paymentSettings?.cod_note || 'Pay via cash or UPI when your order is delivered', Icon: Banknote });
+  if (upiAvailable) methodOptions.push({ id: 'upi', label: 'UPI Payment', badge: 'Zero Fee', hint: 'QR Code & verified UPI options', Icon: Smartphone });
+  if (whatsappAvailable) methodOptions.push({ id: 'whatsapp', label: 'WhatsApp Order', badge: 'Personal Support', hint: 'Send order directly to our WhatsApp desk', Icon: MessageCircle });
+  if (codAvailable) methodOptions.push({
+    id: 'cod',
+    label: 'Cash on Delivery',
+    badge: settings.cod_fee > 0 ? `+₹${settings.cod_fee} COD Fee` : 'Pay at Door',
+    hint: settings.cod_note || 'Pay via cash or UPI when your order is delivered',
+    Icon: Banknote,
+  });
 
   return (
     <div className="min-h-screen bg-slate-50/80 animate-fade-in">
@@ -417,9 +413,15 @@ export default function CheckoutPage() {
           <section aria-labelledby="contact-heading" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <h2 id="contact-heading" className="font-heading text-lg font-bold text-slate-900">1. Contact Details</h2>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[0.68rem] font-semibold text-emerald-700">
-                <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Signed in ({user.email})
-              </span>
+              {user ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[0.68rem] font-semibold text-emerald-700">
+                  <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Signed in ({user.email})
+                </span>
+              ) : (
+                <Link to="/account" className="text-xs font-semibold text-[#64152F] hover:underline">
+                  Guest Checkout · Sign in
+                </Link>
+              )}
             </div>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {field('full_name', 'Full name', { autoComplete: 'name', placeholder: 'Your name' })}
@@ -503,12 +505,14 @@ export default function CheckoutPage() {
                         </span>
                         <span className="mt-0.5 block text-xs text-slate-500">
                           {id === 'cod' && codBlocked
-                            ? codBlocked && couponState.status === 'valid'
-                              ? `Available on orders above ₹${paymentSettings?.cod_min_total?.toLocaleString('en-IN')} after discounts — remove the coupon to use COD`
-                              : `Available on orders above ₹${paymentSettings?.cod_min_total?.toLocaleString('en-IN')}`
+                            ? codBlockedByPin
+                              ? `Cash on Delivery is unavailable for pincode ${form.pincode}`
+                              : codTooHigh
+                                ? `Available up to ₹${settings.cod_max_total?.toLocaleString('en-IN')}`
+                                : `Available on orders ₹${settings.cod_min_total?.toLocaleString('en-IN')}+`
                             : hint}
                         </span>
-                        {id === 'upi' && (
+                        {id === 'upi' && settings.upi_verified_merchant && (
                           <span className="mt-2.5 flex flex-wrap items-center gap-1.5">
                             <GPayLogo className="h-7 w-11 px-1" />
                             <PhonePeLogo className="h-7 w-9 px-1" />
@@ -523,8 +527,8 @@ export default function CheckoutPage() {
                 })}
               </div>
             )}
-            {paymentSettings?.payment_instructions && (
-              <p className="mt-3 text-xs text-slate-500">{paymentSettings.payment_instructions}</p>
+            {settings.payment_instructions && (
+              <p className="mt-3 text-xs text-slate-500">{settings.payment_instructions}</p>
             )}
           </section>
 
@@ -599,6 +603,7 @@ interface SummaryTotals {
   subtotal: number;
   discount: number;
   shipping: number;
+  codFee?: number;
   total: number;
 }
 
@@ -737,13 +742,19 @@ function CheckoutSummary({
             {totals.shipping === 0 ? 'FREE' : `₹${totals.shipping}`}
           </dd>
         </div>
+        {(totals.codFee ?? 0) > 0 && (
+          <div className="flex justify-between text-slate-600">
+            <dt>Cash on Delivery Fee</dt>
+            <dd className="tabular-nums">₹{totals.codFee}</dd>
+          </div>
+        )}
         <div className="flex justify-between border-t border-slate-200 pt-3 text-base font-bold text-slate-900">
           <dt>Total Payable</dt>
           <dd className="tabular-nums">
             ₹{totals.total.toLocaleString('en-IN')}
             {totals.discount > 0 && (
               <span className="ml-2 text-xs font-normal text-slate-400 line-through">
-                ₹{(totals.subtotal + totals.shipping).toLocaleString('en-IN')}
+                ₹{(totals.subtotal + totals.shipping + (totals.codFee ?? 0)).toLocaleString('en-IN')}
               </span>
             )}
           </dd>

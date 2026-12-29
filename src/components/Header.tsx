@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Search, Heart, ShoppingBag, User, Menu, X, ChevronDown, ChevronRight, ArrowUpRight, ArrowLeft, TrendingUp, Package, Truck, Sparkles, Home } from 'lucide-react';
+import { Search, Heart, ShoppingBag, User, Menu, X, ChevronDown, ChevronRight, ArrowUpRight, TrendingUp, Package, Truck, Sparkles, Home } from 'lucide-react';
 import Logo, { SocialIcons } from '@/components/Logo';
 import { IMAGES } from '@/data/images';
 import SearchOverlay from '@/components/SearchOverlay';
 import { useStore } from '@/lib/store-context';
 import { useAuth } from '@/lib/auth';
-import { effectivePrice, fetchCategories, fetchProducts, fetchVrindavanMenu, productImageUrl, type Category, type Product, type VrindavanMenuItem } from '@/lib/products';
+import { effectivePrice, fetchCategories, fetchProducts, fetchVrindavanMenu, imageSrcSet, productImageUrl, type Category, type Product, type VrindavanMenuItem } from '@/lib/products';
 import { scoreProductMatch, searchQuickLinks, suggestProductsWhenEmpty } from '@/lib/search';
 import { useSiteSettings } from '@/lib/settings';
 
@@ -36,55 +36,19 @@ const INFO_LINKS = [
 
 type OpenMenu = 'shop' | 'vrindavan' | null;
 
-function getSubpageTitle(pathname: string): string {
-  if (pathname === '/shop') return 'Shop Collection';
-  if (pathname.startsWith('/shop/category/')) {
-    const slug = pathname.split('/').pop() ?? '';
-    if (slug === 'tshirts') return 'T-Shirts';
-    if (slug === 'oversized') return 'Oversized Tees';
-    if (slug === 'hoodies') return 'Hoodies';
-    if (slug === 'bags') return 'Bags';
-    return 'Shop';
-  }
-  if (pathname.startsWith('/shop/audience/')) {
-    const aud = pathname.split('/').pop() ?? '';
-    return aud ? `${aud.charAt(0).toUpperCase()}${aud.slice(1)}` : 'Shop';
-  }
-  if (pathname === '/collections/vrindavan') return 'Vrindavan Collection';
-  if (pathname.startsWith('/collections/')) return 'Collection';
-  if (pathname === '/search') return 'Search';
-  if (pathname.startsWith('/products/')) return 'Product Details';
-  if (pathname === '/customize') return 'Design Your Own';
-  if (pathname === '/custom-order') return 'Custom Order';
-  if (pathname === '/cart') return 'Shopping Bag';
-  if (pathname === '/wishlist') return 'Wishlist';
-  if (pathname === '/account/orders') return 'My Orders';
-  if (pathname.startsWith('/orders/')) return 'Order Details';
-  if (pathname === '/account') return 'Account';
-  if (pathname === '/track-order') return 'Track Order';
-  if (pathname === '/about') return 'About';
-  if (pathname === '/contact') return 'Contact Us';
-  if (pathname === '/size-guide') return 'Size Guide';
-  if (pathname === '/fabric-care') return 'Fabric & Care';
-  if (pathname === '/tech-specs') return 'Specifications';
-  if (pathname === '/shipping') return 'Shipping Info';
-  if (pathname === '/returns') return 'Return Policy';
-  if (pathname === '/refund-policy') return 'Refund Policy';
-  if (pathname === '/package-policy') return 'Package Policy';
-  if (pathname === '/terms') return 'Terms & Conditions';
-  if (pathname === '/privacy') return 'Privacy Policy';
-  if (pathname === '/grievance') return 'Grievance Redressal';
-  return 'SHREEJI';
-}
-
-export default function Header() {
+export default function Header({ hideOnMobile = false }: { hideOnMobile?: boolean } = {}) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [headerQuery, setHeaderQuery] = useState('');
   const [desktopSearchFocused, setDesktopSearchFocused] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileShopOpen, setMobileShopOpen] = useState(false);
+  const [mobileVrindavanOpen, setMobileVrindavanOpen] = useState(false);
+  const [vrindavanItems, setVrindavanItems] = useState<VrindavanMenuItem[]>([]);
+  const [vrindavanLoaded, setVrindavanLoaded] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const vrindavanTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const vrindavanPanelRef = useRef<HTMLDivElement | null>(null);
   const [menuProducts, setMenuProducts] = useState<Product[]>([]);
   const [searchCatalog, setSearchCatalog] = useState<Product[]>([]);
   const [menuCategories, setMenuCategories] = useState<Category[]>([]);
@@ -94,6 +58,7 @@ export default function Header() {
   const navigate = useNavigate();
   const { count, wishlist, setCartOpen } = useStore();
   const { user } = useAuth();
+  const hasVrindavan = searchCatalog.some((p) => p.vrindavan_collection);
   const userFirstName =
     (typeof user?.user_metadata?.full_name === 'string' && user.user_metadata.full_name.trim().split(/\s+/)[0]) ||
     user?.email?.split('@')[0] ||
@@ -195,7 +160,11 @@ export default function Header() {
   useEffect(() => {
     if (!openMenu) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu(null);
+      if (e.key === 'Escape') {
+        const prev = openMenu;
+        setOpenMenu(null);
+        if (prev === 'vrindavan') vrindavanTriggerRef.current?.focus();
+      }
     };
     const onClick = (e: MouseEvent) => {
       if (navRef.current && !navRef.current.contains(e.target as Node)) setOpenMenu(null);
@@ -207,6 +176,24 @@ export default function Header() {
       window.removeEventListener('mousedown', onClick);
     };
   }, [openMenu]);
+
+  useEffect(() => {
+    if (!hasVrindavan || vrindavanLoaded) return;
+    let cancelled = false;
+    fetchVrindavanMenu(12)
+      .then((rows) => {
+        if (!cancelled) {
+          setVrindavanItems([...rows].sort((a, b) => a.menuOrder - b.menuOrder));
+          setVrindavanLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setVrindavanLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasVrindavan, vrindavanLoaded]);
 
   const hoverTimer = useRef<number | undefined>(undefined);
   const openWithHover = useCallback((menu: Exclude<OpenMenu, null>) => {
@@ -225,18 +212,12 @@ export default function Header() {
   const isHome = location.pathname === '/';
   const showQuickCategoryStrip =
     isHome || location.pathname.startsWith('/shop') || location.pathname.startsWith('/collections');
-  const subpageTitle = getSubpageTitle(location.pathname);
-  const goBack = () => {
-    const idx = (window.history.state as { idx?: number } | null)?.idx;
-    if (typeof idx === 'number' && idx > 0) navigate(-1);
-    else navigate('/');
-  };
 
   return (
     <>
       {/* Announcement bar — Home only for cleaner inner pages */}
       {isHome && settings?.visibility?.announcements !== false && (settings?.announcements?.length ?? 0) > 0 && (
-      <div className="bg-peacock text-ivory-100" role="region" aria-label="Announcements">
+      <div className={`${hideOnMobile ? 'hidden lg:block ' : ''}bg-peacock text-ivory-100`} role="region" aria-label="Announcements">
         <div className="overflow-hidden">
           <div className="flex w-max animate-marquee items-center gap-10 py-2 pr-10 sm:w-full sm:justify-center sm:animate-none sm:gap-6">
             {settings?.announcements?.map((a) => (
@@ -259,46 +240,31 @@ export default function Header() {
       </div>
       )}
       <header
-        className={`sticky top-0 z-50 border-b transition-all duration-300 ${
+        className={`${hideOnMobile ? 'hidden lg:block ' : ''}sticky top-0 z-50 border-b transition-all duration-300 ${
           scrolled
             ? 'border-gold-400/35 bg-ivory-100 shadow-[0_4px_20px_rgba(49,10,24,0.10)]'
             : 'border-gold-400/20 bg-ivory-100'
         }`}
       >
-        {/* Main header row — Amazon / Flipkart style */}
-        <div ref={navRef} className="container-site relative flex items-center justify-between gap-2 py-2 lg:gap-6 lg:py-2.5">
-          {/* Mobile Left: Menu + Brand Logo on Home; Back + Clean Page Title on all subpages */}
-          {isHome ? (
-            <>
-              <div className="flex items-center gap-1 lg:hidden">
-                <button
-                  onClick={() => setMobileMenuOpen(true)}
-                  aria-label="Open menu"
-                  aria-expanded={mobileMenuOpen}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center text-indigo-800 hover:text-pink-600"
-                >
-                  <Menu className="h-5 w-5" aria-hidden="true" />
-                </button>
-              </div>
-              <div className="flex shrink-0 items-center lg:hidden">
-                <Logo className="max-w-[125px] sm:max-w-[150px]" />
-              </div>
-            </>
-          ) : (
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 lg:hidden">
-              <button
-                type="button"
-                onClick={goBack}
-                aria-label="Go back"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-indigo-900 transition-colors hover:bg-cream-200"
-              >
-                <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-              </button>
-              <span className="truncate font-heading text-base font-semibold text-indigo-900">
-                {subpageTitle}
-              </span>
-            </div>
-          )}
+        {/* Main header row — Slim sticky Mobile Top Bar (Menu left · Logo centre · Search + Cart right) */}
+        <div ref={navRef} className="container-site relative flex h-14 items-center justify-between gap-2 lg:h-auto lg:gap-6 lg:py-2.5">
+          {/* Mobile Left: Menu */}
+          <div className="flex flex-1 items-center lg:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open menu"
+              aria-expanded={mobileMenuOpen}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-indigo-900 transition-colors hover:bg-cream-200"
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Mobile Centre: Brand Logo */}
+          <div className="flex shrink-0 items-center justify-center lg:hidden">
+            <Logo className="max-w-[110px]" />
+          </div>
 
           {/* Desktop Left: Always render the canonical SHREEJI brand logo */}
           <div className="hidden shrink-0 items-center lg:flex">
@@ -449,7 +415,7 @@ export default function Header() {
           </div>
 
           {/* Right Utility Actions */}
-          <div className="flex items-center gap-1 lg:gap-4">
+          <div className="flex flex-1 items-center justify-end gap-0.5 lg:flex-initial lg:gap-4">
             <Link
               to="/account"
               aria-label="Account"
@@ -476,45 +442,41 @@ export default function Header() {
               </span>
             </Link>
 
-            {!isHome && (
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                aria-label="Search products"
-                className="flex h-10 w-10 items-center justify-center rounded-full text-indigo-800 transition-colors hover:bg-cream-200/70 lg:hidden"
-              >
-                <Search className="h-5 w-5" aria-hidden="true" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search products"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-indigo-900 transition-colors hover:bg-cream-200/70 lg:hidden"
+            >
+              <Search className="h-5 w-5" aria-hidden="true" />
+            </button>
 
             <Link
               to="/wishlist"
               aria-label={`Wishlist, ${wishlist.length} item${wishlist.length === 1 ? '' : 's'}`}
-              className="relative flex h-10 w-10 items-center justify-center rounded-full text-indigo-800 transition-colors hover:bg-cream-200/70 lg:h-10 lg:w-auto lg:gap-1.5 lg:rounded-sm lg:px-2.5"
+              className="relative hidden items-center justify-center rounded-sm px-2.5 text-indigo-800 transition-colors hover:bg-cream-200/70 lg:flex lg:h-10 lg:gap-1.5"
             >
               <Heart className="h-5 w-5" aria-hidden="true" />
-              <span className="hidden text-xs font-semibold lg:inline">Wishlist</span>
+              <span className="text-xs font-semibold">Wishlist</span>
               {wishlist.length > 0 && (
-                <span className="absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-pink-600 px-1 text-[0.6rem] font-semibold tabular-nums text-white lg:static">
+                <span className="flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-pink-600 px-1 text-[0.6rem] font-semibold tabular-nums text-white">
                   {wishlist.length > 9 ? '9+' : wishlist.length}
                 </span>
               )}
             </Link>
 
-            {!isHome && (
-              <Link
-                to="/cart"
-                aria-label={`Cart, ${count} item${count === 1 ? '' : 's'}`}
-                className="relative flex h-10 w-10 items-center justify-center rounded-full text-indigo-800 transition-colors hover:bg-cream-200/70 lg:hidden"
-              >
-                <ShoppingBag className="h-5 w-5" aria-hidden="true" />
-                {count > 0 && (
-                  <span className="absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-gold-400 px-1 text-[0.6rem] font-bold tabular-nums text-indigo-900">
-                    {count > 9 ? '9+' : count}
-                  </span>
-                )}
-              </Link>
-            )}
+            <Link
+              to="/cart"
+              aria-label={`Cart, ${count} item${count === 1 ? '' : 's'}`}
+              className="relative flex h-10 w-10 items-center justify-center rounded-full text-indigo-900 transition-colors hover:bg-cream-200/70 lg:hidden"
+            >
+              <ShoppingBag className="h-5 w-5" aria-hidden="true" />
+              {count > 0 && (
+                <span className="absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-gold-400 px-1 text-[0.6rem] font-bold tabular-nums text-indigo-900">
+                  {count > 9 ? '9+' : count}
+                </span>
+              )}
+            </Link>
 
             <button
               onClick={() => setCartOpen(true)}
@@ -530,11 +492,19 @@ export default function Header() {
           </div>
 
           {/* Dropdown panels (Shop & Vrindavan) */}
-          {openMenu === 'vrindavan' && settings?.visibility?.trending_vrindavan !== false && (
+          {openMenu === 'vrindavan' && hasVrindavan && settings?.visibility?.trending_vrindavan !== false && (
             <div
+              ref={vrindavanPanelRef}
               className="absolute left-1/2 top-full z-70 hidden w-[min(680px,calc(100vw-32px))] -translate-x-1/2 pt-11 lg:block"
               onMouseEnter={() => openWithHover('vrindavan')}
               onMouseLeave={closeWithDelay}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setOpenMenu(null);
+                  vrindavanTriggerRef.current?.focus();
+                }
+              }}
             >
               <div className="max-h-[75vh] overflow-y-auto border border-gold-400/30 bg-ivory-100 p-4 shadow-[0_20px_50px_rgba(23,38,75,0.16)] sm:p-6">
                 <div className="flex items-center justify-between gap-3">
@@ -546,7 +516,7 @@ export default function Header() {
                     View all <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
                 </div>
-                <VrindavanPanel onNavigate={() => setOpenMenu(null)} />
+                <VrindavanPanel items={vrindavanItems} loaded={vrindavanLoaded} onNavigate={() => setOpenMenu(null)} />
               </div>
             </div>
           )}
@@ -580,7 +550,9 @@ export default function Header() {
                       <li key={l.to}><Link to={l.to} className="flex min-h-[40px] items-center justify-between text-sm text-indigo-700 transition-colors hover:text-pink-600">{l.label}<ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /></Link></li>
                     ))}
                   </ul>
-                  <Link to="/collections/vrindavan" className="mt-4 flex min-h-[44px] items-center text-sm font-medium text-indigo-800 transition-colors hover:text-pink-600">Vrindavan <ArrowUpRight className="ml-2 h-3.5 w-3.5" aria-hidden="true" /></Link>
+                  {hasVrindavan && (
+                    <Link to="/collections/vrindavan" className="mt-4 flex min-h-[44px] items-center text-sm font-medium text-indigo-800 transition-colors hover:text-pink-600">Vrindavan <ArrowUpRight className="ml-2 h-3.5 w-3.5" aria-hidden="true" /></Link>
+                  )}
                   <Link to="/customize" className="flex min-h-[44px] items-center text-sm font-medium text-pink-600 transition-colors hover:text-indigo-800">Design Your Own <ArrowUpRight className="ml-2 h-3.5 w-3.5" aria-hidden="true" /></Link>
                 </div>
                 <div className="relative min-h-[220px] overflow-hidden bg-peacock p-4 text-ivory-100 sm:p-6">
@@ -641,6 +613,7 @@ export default function Header() {
                   {l.label}
                 </NavLink>
               ))}
+              {hasVrindavan && settings?.visibility?.trending_vrindavan !== false && (
               <div
                 className="relative flex items-center"
                 onMouseEnter={() => openWithHover('vrindavan')}
@@ -655,13 +628,29 @@ export default function Header() {
                   Vrindavan
                 </NavLink>
                 <button
+                  ref={vrindavanTriggerRef}
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={openMenu === 'vrindavan'}
                   onClick={() => setOpenMenu(openMenu === 'vrindavan' ? null : 'vrindavan')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setOpenMenu('vrindavan');
+                      window.requestAnimationFrame(() => {
+                        vrindavanPanelRef.current?.querySelector<HTMLElement>('a')?.focus();
+                      });
+                    } else if (e.key === 'Escape') {
+                      setOpenMenu(null);
+                    }
+                  }}
                   aria-label="Preview trending Vrindavan designs"
-                  className="ml-0.5 text-ivory-200/80 hover:text-gold-300"
+                  className="ml-0.5 rounded p-0.5 text-ivory-200/80 hover:text-gold-300 focus:outline-none focus:ring-1 focus:ring-gold-300"
                 >
                   <ChevronDown className={`h-3 w-3 transition-transform ${openMenu === 'vrindavan' ? 'rotate-180' : ''}`} aria-hidden="true" />
                 </button>
               </div>
+              )}
               <NavLink
                 to="/customize"
                 className={({ isActive }) =>
@@ -714,7 +703,7 @@ export default function Header() {
                 {[
                   { label: 'All', to: '/shop' },
                   ...SHOP_LINKS.slice(1),
-                  { label: 'Vrindavan', to: '/collections/vrindavan' },
+                  ...(hasVrindavan ? [{ label: 'Vrindavan', to: '/collections/vrindavan' }] : []),
                 ].map((item) => (
                   <NavLink
                     key={item.to}
@@ -833,17 +822,54 @@ export default function Header() {
                       <ChevronRight className="h-4 w-4 text-indigo-400" aria-hidden="true" />
                     </Link>
                   </li>
-                  <li>
-                    <Link
-                      to="/collections/vrindavan"
-                      className="flex min-h-[44px] items-center justify-between rounded-md px-2 text-sm font-medium text-indigo-900 hover:bg-cream-200/60"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <TrendingUp className="h-4 w-4 text-gold-600" aria-hidden="true" /> Vrindavan Collection
-                      </span>
-                      <ChevronRight className="h-4 w-4 text-indigo-400" aria-hidden="true" />
-                    </Link>
-                  </li>
+                  {hasVrindavan && settings?.visibility?.trending_vrindavan !== false && (
+                    <li>
+                      <div className="flex items-center justify-between rounded-md px-2 hover:bg-cream-200/60">
+                        <Link
+                          to="/collections/vrindavan"
+                          className="flex min-h-[44px] flex-1 items-center gap-2.5 text-sm font-medium text-indigo-900"
+                        >
+                          <TrendingUp className="h-4 w-4 text-gold-600" aria-hidden="true" /> Vrindavan Collection
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => setMobileVrindavanOpen((v) => !v)}
+                          aria-expanded={mobileVrindavanOpen}
+                          aria-label="Toggle Vrindavan products"
+                          className="flex h-10 w-10 items-center justify-center rounded-md text-indigo-600 hover:bg-cream-300/60"
+                        >
+                          <ChevronDown
+                            className={`h-4 w-4 transition-transform ${mobileVrindavanOpen ? 'rotate-180' : ''}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
+                      {mobileVrindavanOpen && vrindavanItems.length > 0 && (
+                        <ul className="mt-1 space-y-1 pl-4 pr-2 pb-1">
+                          {vrindavanItems.slice(0, 6).map(({ productId, product }) => (
+                            <li key={productId}>
+                              <Link
+                                to={`/products/${product.slug}`}
+                                className="flex min-h-[38px] items-center gap-2.5 rounded-md px-2 py-1 text-xs text-indigo-800 hover:bg-cream-200/70"
+                              >
+                                <img
+                                  src={productImageUrl(product.image_url)}
+                                  alt=""
+                                  width={32}
+                                  height={32}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="h-8 w-8 rounded object-cover"
+                                />
+                                <span className="flex-1 truncate font-medium">{product.name}</span>
+                                <span className="shrink-0 text-[0.7rem] text-indigo-500">₹{product.price.toLocaleString('en-IN')}</span>
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  )}
                   <li>
                     <Link
                       to="/customize"
@@ -957,27 +983,28 @@ export default function Header() {
   );
 }
 
-function VrindavanPanel({ onNavigate }: { onNavigate: () => void }) {
-  const [items, setItems] = useState<VrindavanMenuItem[]>([]);
+function VrindavanPanel({
+  items,
+  loaded,
+  onNavigate,
+}: {
+  items: VrindavanMenuItem[];
+  loaded: boolean;
+  onNavigate: () => void;
+}) {
+  const topItems = items.slice(0, 6);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchVrindavanMenu(12)
-      .then((all) => {
-        if (!cancelled) {
-          const ranked = [...all].sort((a, b) => Number(b.isFeatured) - Number(a.isFeatured) || a.menuOrder - b.menuOrder);
-          setItems(ranked.slice(0, 6));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setItems([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  if (!loaded) {
+    return (
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3" aria-busy="true">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="h-36 animate-pulse rounded bg-cream-200/70" />
+        ))}
+      </div>
+    );
+  }
 
-  if (items.length === 0) {
+  if (topItems.length === 0) {
     return (
       <p className="mt-4 text-sm italic text-indigo-500">
         The trending Vrindavan picks are being curated — check back shortly.
@@ -987,7 +1014,7 @@ function VrindavanPanel({ onNavigate }: { onNavigate: () => void }) {
 
   return (
     <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-      {items.map(({ productId, product, isFeatured }) => (
+      {topItems.map(({ productId, product, isFeatured }) => (
         <li key={productId}>
           <Link
             to={`/products/${product.slug}`}

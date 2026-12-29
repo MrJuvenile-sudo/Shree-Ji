@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Loader2, AlertTriangle, Heart } from 'lucide-react';
-import { effectivePrice, isOnSale, productImageUrl, stockState, type Product } from '@/lib/products';
+import { effectivePrice, fetchVerifiedPriorPrices, imageSrcSet, isOnSale, productImageUrl, stockState, type Product } from '@/lib/products';
 import { useStore } from '@/lib/store-context';
 
 interface SectionHeadingProps {
@@ -40,7 +40,7 @@ export function SectionHeading({
 
 export function ProductGridSkeleton({ count = 8 }: { count?: number }) {
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 lg:grid-cols-3 xl:grid-cols-4" aria-busy="true" aria-label="Loading products">
+    <div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 lg:grid-cols-4" aria-busy="true" aria-label="Loading products">
       {Array.from({ length: count }).map((_, i) => (
         <div key={i}>
           <div className="aspect-[4/5] animate-pulse bg-ivory-300" />
@@ -83,7 +83,7 @@ export function ErrorState({ message, retry }: { message: string; retry?: () => 
 
 export function EmptyState({
   title = 'Nothing here yet',
-  body = 'No products match this view right now. Everything is being prepared with care.',
+  body = 'No products match this view right now. Browse all available pieces in our shop.',
 }: {
   title?: string;
   body?: string;
@@ -103,13 +103,51 @@ export function EmptyState({
 interface DbProductCardProps {
   product: Product;
   onQuickView?: (product: Product) => void;
+  verifiedPriorPrice?: number | null;
 }
 
-export function DbProductCard({ product, onQuickView }: DbProductCardProps) {
+let cachedPriorPrices: Record<string, number> | null = null;
+let inflightPriorPrices: Promise<Record<string, number>> | null = null;
+
+function useVerifiedPriorPrice(productId: string, override?: number | null): number | null {
+  const [map, setMap] = useState<Record<string, number> | null>(() => cachedPriorPrices);
+  useEffect(() => {
+    if (override !== undefined) return;
+    if (cachedPriorPrices) {
+      setMap(cachedPriorPrices);
+      return;
+    }
+    let cancelled = false;
+    if (!inflightPriorPrices) {
+      inflightPriorPrices = fetchVerifiedPriorPrices().finally(() => {
+        inflightPriorPrices = null;
+      });
+    }
+    inflightPriorPrices.then((res) => {
+      cachedPriorPrices = res;
+      if (!cancelled) setMap(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [override]);
+  if (override !== undefined) return override;
+  return map?.[productId] ?? null;
+}
+
+export function DbProductCard({ product, onQuickView, verifiedPriorPrice }: DbProductCardProps) {
   const state = stockState(product);
   const { toggleWishlist, isWishlisted } = useStore();
   const wishlisted = isWishlisted(product.id);
-  const onSale = isOnSale(product);
+  const currentPrice = effectivePrice(product);
+  const prior30d = useVerifiedPriorPrice(product.id, verifiedPriorPrice);
+  const verifiedComparePrice =
+    prior30d && prior30d > currentPrice
+      ? prior30d
+      : isOnSale(product) && prior30d && prior30d > currentPrice
+        ? prior30d
+        : null;
+  const onSale = Boolean(verifiedComparePrice && verifiedComparePrice > currentPrice);
   // Hover image is only fetched the first time the card is hovered —
   // avoids downloading a second photo for every card on page load.
   const [hoverArmed, setHoverArmed] = useState(false);
@@ -127,6 +165,8 @@ export function DbProductCard({ product, onQuickView }: DbProductCardProps) {
       <div className="relative aspect-[4/5] overflow-hidden bg-ivory-300">
         <img
           src={productImageUrl(product.image_url)}
+          srcSet={imageSrcSet(productImageUrl(product.image_url), [320, 480, 720])}
+          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
           alt={`${product.name} — ${product.colour}${product.is_demo ? ', placeholder image' : ''}`}
           width={400}
           height={500}
@@ -137,6 +177,8 @@ export function DbProductCard({ product, onQuickView }: DbProductCardProps) {
         {product.hover_image_url && hoverArmed && (
           <img
             src={productImageUrl(product.hover_image_url)}
+            srcSet={imageSrcSet(productImageUrl(product.hover_image_url), [320, 480, 720])}
+            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
             alt=""
             aria-hidden="true"
             width={400}
@@ -191,24 +233,16 @@ export function DbProductCard({ product, onQuickView }: DbProductCardProps) {
           </h3>
           <p className="mt-0.5 truncate text-xs text-indigo-500">{product.theme_line}</p>
           <p className="mt-1.5 flex flex-wrap items-baseline gap-1.5 text-sm tabular-nums">
-            {onSale ? (
+            {onSale && verifiedComparePrice ? (
               <>
-                <span className="font-bold text-rust-600">₹{effectivePrice(product).toLocaleString('en-IN')}</span>
-                <span className="text-xs text-indigo-400 line-through">₹{product.price.toLocaleString('en-IN')}</span>
-                {product.price > effectivePrice(product) && (
-                  <span className="text-[0.68rem] font-semibold text-green-700">
-                    {Math.round(((product.price - effectivePrice(product)) / product.price) * 100)}% OFF
-                  </span>
-                )}
+                <span className="font-bold text-rust-600">₹{currentPrice.toLocaleString('en-IN')}</span>
+                <span className="text-xs text-indigo-400 line-through">₹{verifiedComparePrice.toLocaleString('en-IN')}</span>
+                <span className="text-[0.68rem] font-semibold text-green-700">
+                  {Math.round(((verifiedComparePrice - currentPrice) / verifiedComparePrice) * 100)}% OFF
+                </span>
               </>
             ) : (
-              <>
-                <span className="font-bold text-indigo-900">₹{product.price.toLocaleString('en-IN')}</span>
-                {product.mrp > product.price && (
-                  <span className="text-xs text-indigo-400 line-through">₹{product.mrp.toLocaleString('en-IN')}</span>
-                )}
-                <span className="text-[0.65rem] text-indigo-400">MRP</span>
-              </>
+              <span className="font-bold text-indigo-900">₹{currentPrice.toLocaleString('en-IN')}</span>
             )}
           </p>
         </div>

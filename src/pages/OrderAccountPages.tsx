@@ -17,8 +17,15 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
-import { useSiteSettings } from '@/lib/settings';
+import { useBusinessSettings } from '@/lib/settings';
 import { productImageUrl } from '@/lib/products';
+import {
+  normalizeOrderStatus,
+  normalizePaymentStatus,
+  type CanonicalOrderStatus,
+  type CanonicalPaymentStatus,
+} from '@/lib/orderLookup';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 
 interface OrderItem {
   name: string;
@@ -38,14 +45,19 @@ interface OrderEvent {
 }
 
 interface FullOrder {
+  id?: string;
+  guest_token?: string;
   order_number: string;
   status: string;
   payment_status: string;
   payment_method: string;
   payment_reference: string | null;
+  payment_rejection_reason?: string | null;
+  expires_at?: string | null;
   subtotal: number;
   discount: number;
   shipping: number;
+  cod_fee?: number;
   total: number;
   coupon_code: string | null;
   courier_name: string;
@@ -63,36 +75,45 @@ interface FullOrder {
   events: OrderEvent[];
 }
 
-export const STATUS_STEPS = [
-  'new',
-  'payment_verification',
+export const STATUS_STEPS: CanonicalOrderStatus[] = [
+  'pending',
   'confirmed',
-  'printing',
   'packed',
   'shipped',
-  'out_for_delivery',
   'delivered',
 ];
 
 export const STATUS_LABELS: Record<string, string> = {
-  new: 'Order Placed',
-  payment_verification: 'Payment Verification',
+  pending: 'Pending',
+  new: 'Pending',
+  payment_verification: 'Pending Verification',
   confirmed: 'Confirmed',
-  printing: 'Printing',
+  printing: 'Confirmed',
   packed: 'Packed',
   shipped: 'Shipped',
-  out_for_delivery: 'Out for Delivery',
+  out_for_delivery: 'Shipped',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
-  return_requested: 'Return Requested',
-  exchanged: 'Exchanged',
+  returned: 'Returned',
+  return_requested: 'Returned',
+  exchanged: 'Returned',
+  refunded: 'Returned',
+};
+
+const PAYMENT_STATUS_DISPLAY: Record<CanonicalPaymentStatus, string> = {
+  unpaid: 'Unpaid',
+  pending_verification: 'Pending Verification',
+  paid: 'Paid',
+  rejected: 'Rejected',
+  refund_due: 'Refund Due',
   refunded: 'Refunded',
 };
 
 export function statusTint(status: string): 'green' | 'gold' | 'rust' | 'indigo' {
-  if (status === 'delivered') return 'green';
-  if (status === 'cancelled' || status === 'refunded') return 'rust';
-  if (status === 'shipped' || status === 'out_for_delivery') return 'gold';
+  const s = normalizeOrderStatus(status);
+  if (s === 'delivered') return 'green';
+  if (s === 'cancelled' || s === 'returned') return 'rust';
+  if (s === 'shipped') return 'gold';
   return 'indigo';
 }
 
@@ -137,12 +158,13 @@ function PageBanner({ title, sub }: { title: string; sub: string }) {
 }
 
 function Timeline({ status }: { status: string }) {
-  const stepIndex = STATUS_STEPS.indexOf(status);
-  const closed = ['cancelled', 'refunded'].includes(status);
+  const norm = normalizeOrderStatus(status);
+  const stepIndex = STATUS_STEPS.indexOf(norm);
+  const closed = norm === 'cancelled' || norm === 'returned';
   if (closed || stepIndex < 0) return null;
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <ol className="grid grid-cols-4 gap-y-4 sm:grid-cols-8" aria-label="Order progress">
+      <ol className="grid grid-cols-5 gap-y-4" aria-label="Order progress">
         {STATUS_STEPS.map((step, i) => {
           const done = i <= stepIndex;
           const current = i === stepIndex;
@@ -280,6 +302,14 @@ function Items({ order }: { order: FullOrder }) {
                 Size {item.size} · Qty {item.quantity}
                 {item.sku ? ` · ${item.sku}` : ''}
               </p>
+              {normalizeOrderStatus(order.status) === 'delivered' && item.slug && (
+                <Link
+                  to={`/products/${item.slug}#reviews`}
+                  className="mt-1.5 inline-flex items-center gap-1 rounded border border-[#C6A15B]/50 bg-[#FFF9F1] px-2 py-0.5 text-[0.7rem] font-semibold text-[#64152F] hover:bg-[#C6A15B]/20"
+                >
+                  Write / Edit Review
+                </Link>
+              )}
             </div>
             <p className="text-sm font-bold tabular-nums text-slate-900">{inr(item.price * item.quantity)}</p>
           </li>
@@ -329,10 +359,13 @@ function Address({ order }: { order: FullOrder }) {
 
 interface HistoryRow {
   id: string;
+  guest_token: string;
   order_number: string;
   status: string;
   payment_status: string;
   payment_method: string;
+  payment_reference: string | null;
+  expires_at: string | null;
   total: number;
   created_at: string;
   courier_name: string;
@@ -349,6 +382,8 @@ export function OrderHistoryPage() {
   const [lastSynced, setLastSynced] = useState<Date | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<HistoryRow | null>(null);
+  const [cancelNotice, setCancelNotice] = useState<string | null>(null);
 
   const load = useCallback(
     async (opts?: { silent?: boolean }) => {
@@ -356,10 +391,11 @@ export function OrderHistoryPage() {
       const silent = opts?.silent ?? false;
       if (silent) setSyncing(true);
       else setFailed(false);
+      await supabase.rpc('expire_unpaid_upi_orders', { p_order_id: null }).then(() => undefined, () => undefined);
       const { data, error } = await supabase
         .from('orders')
         .select(
-          'id, order_number, status, payment_status, payment_method, total, created_at, courier_name, tracking_number, order_items(name, image_url, quantity)'
+          'id, guest_token, order_number, status, payment_status, payment_method, payment_reference, expires_at, total, created_at, courier_name, tracking_number, order_items(name, image_url, quantity)'
         )
         .order('created_at', { ascending: false });
       if (error) {
@@ -413,27 +449,40 @@ export function OrderHistoryPage() {
     };
   }, [user, load]);
 
-  const canCancel = (o: HistoryRow) =>
-    ['new', 'payment_verification'].includes(o.status) && o.payment_status !== 'paid';
+  const canCancel = (o: HistoryRow) => {
+    const s = normalizeOrderStatus(o.status);
+    return s === 'pending' || s === 'confirmed';
+  };
 
-  const cancelOrder = async (o: HistoryRow) => {
-    if (!window.confirm(`Cancel order ${o.order_number}? This cannot be undone.`)) return;
-    setBusyId(o.id);
+  const canPayNow = (o: HistoryRow) => {
+    if (o.payment_method !== 'upi' || !o.guest_token) return false;
+    const s = normalizeOrderStatus(o.status);
+    if (['packed', 'shipped', 'delivered', 'cancelled', 'returned'].includes(s)) return false;
+    const p = normalizePaymentStatus(o.payment_status, o.payment_reference);
+    if (!['unpaid', 'rejected'].includes(p)) return false;
+    if (o.expires_at && new Date(o.expires_at).getTime() <= Date.now()) return false;
+    return true;
+  };
+
+  const confirmCancelOrder = async (reason: string) => {
+    if (!cancelTarget) return;
+    setBusyId(cancelTarget.id);
     setCancelError(null);
-    const { error } = await supabase
-      .from('orders')
-      .update({ status: 'cancelled' })
-      .eq('id', o.id);
+    setCancelNotice(null);
+    const { error } = await supabase.rpc('customer_cancel_order', {
+      p_order_id: cancelTarget.id,
+      p_guest_token: null,
+      p_reason: reason,
+    });
     setBusyId(null);
     if (error) {
-      setCancelError(
-        error.message.includes('policy') || error.message.includes('status')
-          ? 'This order can no longer be cancelled online. Contact us and we will help.'
-          : 'Could not cancel this order. Please try again.'
-      );
+      setCancelError(error.message || 'This order can no longer be cancelled online.');
       return;
     }
-    load();
+    const wasPaid = normalizePaymentStatus(cancelTarget.payment_status, cancelTarget.payment_reference) === 'paid';
+    setCancelTarget(null);
+    setCancelNotice(wasPaid ? 'Order cancelled and Refund Due recorded.' : 'Order cancelled and stock released.');
+    void load({ silent: true });
   };
 
   if (authLoading) {
@@ -509,15 +558,23 @@ export function OrderHistoryPage() {
           </div>
         )}
 
+        {cancelNotice && (
+          <p className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800" role="status">
+            {cancelNotice}
+          </p>
+        )}
+
         {cancelError && (
-          <p className="mb-4 border border-rust-200 bg-rust-50 px-4 py-3 text-sm text-rust-600" role="alert">
+          <p className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600" role="alert">
             {cancelError}
           </p>
         )}
 
         {orders !== null && orders.length > 0 && (
           <ul className="space-y-4">
-            {orders.map((o) => (
+            {orders.map((o) => {
+              const normPay = normalizePaymentStatus(o.payment_status, o.payment_reference);
+              return (
               <li key={o.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
                   <div>
@@ -531,14 +588,16 @@ export function OrderHistoryPage() {
                     <StatusPill status={o.status} />
                     <span
                       className={`inline-flex min-h-[28px] items-center rounded-full px-2.5 text-[0.68rem] font-semibold uppercase tracking-wide ${
-                        o.payment_status === 'paid'
+                        normPay === 'paid'
                           ? 'bg-emerald-50 text-emerald-700'
-                          : o.payment_status === 'failed'
+                          : normPay === 'rejected'
                             ? 'bg-rose-50 text-rose-700'
-                            : 'bg-amber-50 text-amber-800'
+                            : normPay === 'refund_due' || normPay === 'refunded'
+                              ? 'bg-purple-50 text-purple-700'
+                              : 'bg-amber-50 text-amber-800'
                       }`}
                     >
-                      {o.payment_status}
+                      {PAYMENT_STATUS_DISPLAY[normPay]}
                     </span>
                     <p className="ml-1 font-heading text-xl font-bold tabular-nums text-slate-900">{inr(o.total)}</p>
                   </div>
@@ -564,6 +623,53 @@ export function OrderHistoryPage() {
                   )}
                 </div>
 
+                {/* Inline Status Timeline */}
+                {(() => {
+                  const st = normalizeOrderStatus(o.status);
+                  const flow: CanonicalOrderStatus[] = ['pending', 'confirmed', 'packed', 'shipped', 'delivered'];
+                  const labels: Record<string, string> = {
+                    pending: 'Placed',
+                    confirmed: 'Confirmed',
+                    packed: 'Packed',
+                    shipped: 'Shipped',
+                    delivered: 'Delivered',
+                  };
+                  if (st === 'cancelled' || st === 'returned') {
+                    return (
+                      <div className="border-t border-slate-100 bg-rose-50/50 px-5 py-2 text-xs font-medium text-rose-700">
+                        Order {st === 'cancelled' ? 'cancelled' : 'returned'}
+                      </div>
+                    );
+                  }
+                  const activeIdx = flow.indexOf(st);
+                  return (
+                    <div className="border-t border-slate-100 bg-ivory-50/50 px-5 py-2.5" aria-label="Order progress timeline">
+                      <ol className="flex items-center justify-between gap-1 text-[0.65rem]">
+                        {flow.map((step, idx) => {
+                          const done = idx <= activeIdx;
+                          return (
+                            <li key={step} className="flex flex-1 items-center gap-1 last:flex-initial">
+                              <span
+                                className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[0.55rem] font-bold ${
+                                  done ? 'bg-[#64152F] text-white' : 'bg-slate-200 text-slate-500'
+                                }`}
+                              >
+                                {done ? '✓' : idx + 1}
+                              </span>
+                              <span className={`hidden sm:inline ${done ? 'font-semibold text-[#64152F]' : 'text-slate-400'}`}>
+                                {labels[step]}
+                              </span>
+                              {idx < flow.length - 1 && (
+                                <span className={`h-0.5 flex-1 ${idx < activeIdx ? 'bg-[#64152F]' : 'bg-slate-200'}`} aria-hidden="true" />
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </div>
+                  );
+                })()}
+
                 {(o.tracking_number || o.courier_name) && (
                   <p className="px-5 pb-2 text-xs font-medium text-blue-700">
                     <Truck className="mr-1.5 inline h-3.5 w-3.5" aria-hidden="true" />
@@ -580,39 +686,52 @@ export function OrderHistoryPage() {
                   <Link to={`/invoice/${o.id}`} className="btn-outline min-h-[40px] px-4 text-xs">
                     Invoice
                   </Link>
-                  {o.payment_status === 'pending' && o.payment_method !== 'cod' && o.status !== 'cancelled' && (
-                    <button
-                      onClick={async () => {
-                        setBusyId(o.id);
-                        const { data } = await supabase
-                          .from('orders')
-                          .select('guest_token')
-                          .eq('id', o.id)
-                          .maybeSingle();
-                        setBusyId(null);
-                        if (data?.guest_token) navigate(`/pay/${data.guest_token as string}`);
-                      }}
-                      disabled={busyId === o.id}
-                      className="btn-primary min-h-[40px] px-4 text-xs disabled:opacity-50"
+                  {canPayNow(o) && (
+                    <Link
+                      to={`/pay/${o.guest_token}`}
+                      className="btn-primary min-h-[40px] px-4 text-xs"
                     >
                       <ShieldCheck className="mr-1.5 inline h-3.5 w-3.5" aria-hidden="true" />
-                      {busyId === o.id ? 'Opening…' : 'Pay now'}
-                    </button>
+                      {normPay === 'rejected' ? 'Retry Payment' : 'Pay Now'}
+                    </Link>
                   )}
                   {canCancel(o) && (
                     <button
-                      onClick={() => cancelOrder(o)}
+                      onClick={() => {
+                        setCancelError(null);
+                        setCancelTarget(o);
+                      }}
                       disabled={busyId === o.id}
-                      className="min-h-[40px] border border-rust-200 px-4 text-xs font-medium text-rust-600 transition-colors hover:bg-rust-50 disabled:opacity-50"
+                      className="min-h-[40px] rounded border border-rose-200 px-4 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 disabled:opacity-50"
                     >
                       {busyId === o.id ? 'Cancelling…' : 'Cancel order'}
                     </button>
                   )}
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
+
+        <ConfirmDialog
+          open={Boolean(cancelTarget)}
+          title={`Cancel order ${cancelTarget?.order_number ?? ''}?`}
+          description={
+            cancelTarget && normalizePaymentStatus(cancelTarget.payment_status, cancelTarget.payment_reference) === 'paid'
+              ? 'This paid order will be cancelled, stock released, and marked Refund Due.'
+              : 'This order will be cancelled and reserved stock will be released.'
+          }
+          confirmLabel="Cancel Order"
+          tone="danger"
+          requireReason
+          reasonLabel="Cancellation reason"
+          reasonPlaceholder="Tell us why you are cancelling…"
+          busy={Boolean(cancelTarget && busyId === cancelTarget.id)}
+          errorMessage={cancelError}
+          onConfirm={confirmCancelOrder}
+          onClose={() => !busyId && setCancelTarget(null)}
+        />
       </div>
     </div>
   );
@@ -627,10 +746,35 @@ export function OrderDetailPage() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [order, setOrder] = useState<FullOrder | null>(null);
-  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [lastSynced, setLastSynced] = useState<Date | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [detailCancelOpen, setDetailCancelOpen] = useState(false);
+  const [detailCancelBusy, setDetailCancelBusy] = useState(false);
+  const [detailCancelError, setDetailCancelError] = useState<string | null>(null);
+  const [detailCancelNotice, setDetailCancelNotice] = useState<string | null>(null);
+
+  const handleDetailCancel = async (reason: string) => {
+    if (!order?.id) return;
+    setDetailCancelBusy(true);
+    setDetailCancelError(null);
+    const { error } = await supabase.rpc('customer_cancel_order', {
+      p_order_id: order.id,
+      p_guest_token: null,
+      p_reason: reason,
+    });
+    setDetailCancelBusy(false);
+    if (error) {
+      setDetailCancelError(error.message || 'Could not cancel this order.');
+      return;
+    }
+    const wasPaid = normalizePaymentStatus(order.payment_status, order.payment_reference) === 'paid';
+    setDetailCancelOpen(false);
+    setDetailCancelNotice(wasPaid ? 'Order cancelled and Refund Due created.' : 'Order cancelled and stock released.');
+    void loadOrder({ silent: true });
+  };
 
   const loadOrder = useCallback(
     async (opts?: { silent?: boolean }) => {
@@ -658,14 +802,19 @@ export function OrderDetailPage() {
 
       const o = head.data as Record<string, unknown>;
       setOrder({
+        id: String(o.id ?? ''),
+        guest_token: (o.guest_token as string | undefined) ?? undefined,
         order_number: String(o.order_number ?? ''),
         status: String(o.status ?? ''),
         payment_status: String(o.payment_status ?? ''),
         payment_method: String(o.payment_method ?? ''),
         payment_reference: (o.payment_reference as string | null) ?? null,
+        payment_rejection_reason: (o.payment_rejection_reason as string | null) ?? null,
+        expires_at: (o.expires_at as string | null) ?? null,
         subtotal: Number(o.subtotal ?? 0),
         discount: Number(o.discount ?? 0),
         shipping: Number(o.shipping ?? 0),
+        cod_fee: Number(o.cod_fee ?? 0),
         total: Number(o.total ?? 0),
         coupon_code: (o.coupon_code as string | null) ?? null,
         courier_name: String(o.courier_name ?? ''),
@@ -826,6 +975,11 @@ export function OrderDetailPage() {
             {syncing ? 'Syncing…' : 'Refresh'}
           </button>
         </div>
+        {detailCancelNotice && (
+          <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800" role="status">
+            {detailCancelNotice}
+          </p>
+        )}
         <Timeline status={order.status} />
         <Updates events={order.events} />
         <Tracking order={order} />
@@ -833,7 +987,31 @@ export function OrderDetailPage() {
         <Address order={order} />
 
         <div className="flex flex-wrap gap-3 pt-2">
-          <Link to={`/invoice/${orderId ?? ''}`} className="btn-primary inline-flex min-h-[44px] items-center gap-2">
+          {order.payment_method === 'upi' &&
+            order.guest_token &&
+            ['unpaid', 'rejected'].includes(normalizePaymentStatus(order.payment_status, order.payment_reference)) &&
+            !['packed', 'shipped', 'delivered', 'cancelled', 'returned'].includes(normalizeOrderStatus(order.status)) &&
+            !(order.expires_at && new Date(order.expires_at).getTime() <= Date.now()) && (
+              <Link to={`/pay/${order.guest_token}`} className="btn-primary inline-flex min-h-[44px] items-center gap-2">
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                {normalizePaymentStatus(order.payment_status, order.payment_reference) === 'rejected'
+                  ? 'Retry UPI Payment'
+                  : 'Pay Now via UPI'}
+              </Link>
+            )}
+          {['pending', 'confirmed'].includes(normalizeOrderStatus(order.status)) && (
+            <button
+              type="button"
+              onClick={() => {
+                setDetailCancelError(null);
+                setDetailCancelOpen(true);
+              }}
+              className="min-h-[44px] rounded border border-rose-200 bg-white px-4 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+            >
+              Cancel Order
+            </button>
+          )}
+          <Link to={`/invoice/${orderId ?? ''}`} className="btn-outline inline-flex min-h-[44px] items-center gap-2">
             <Printer className="h-4 w-4" aria-hidden="true" /> View invoice
           </Link>
           <button
@@ -848,6 +1026,25 @@ export function OrderDetailPage() {
             <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back
           </button>
         </div>
+
+        <ConfirmDialog
+          open={detailCancelOpen}
+          title={`Cancel order ${order.order_number}?`}
+          description={
+            normalizePaymentStatus(order.payment_status, order.payment_reference) === 'paid'
+              ? 'This paid order will be cancelled, reserved stock returned, and marked Refund Due.'
+              : 'This order will be cancelled and reserved stock released.'
+          }
+          confirmLabel="Cancel Order"
+          tone="danger"
+          requireReason
+          reasonLabel="Cancellation reason"
+          reasonPlaceholder="Reason for cancelling…"
+          busy={detailCancelBusy}
+          errorMessage={detailCancelError}
+          onConfirm={handleDetailCancel}
+          onClose={() => !detailCancelBusy && setDetailCancelOpen(false)}
+        />
       </div>
     </div>
   );
@@ -881,7 +1078,7 @@ export function InvoicePage() {
   const { orderId } = useParams<{ orderId: string }>();
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
-  const siteSettings = useSiteSettings();
+  const { settings } = useBusinessSettings();
   const [order, setOrder] = useState<FullOrder | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -1093,8 +1290,10 @@ export function InvoicePage() {
           <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-gold-400 pb-6">
             <div>
               <img
-                src="/Shreeji_Divine_Craft_Logo.png"
+                src="/Shreeji_Divine_Craft_Logo.webp"
                 alt="SHREEJI — Divine Craft, Timeless Grace"
+                width={420}
+                height={210}
                 loading="eager"
                 decoding="sync"
                 onLoad={() => setLogoReady(true)}
@@ -1102,9 +1301,11 @@ export function InvoicePage() {
                 className="h-16 w-auto object-contain print:h-16"
               />
               <p className="mt-3 text-xs text-indigo-600">
-                {siteSettings?.contact?.business_name_address || 'Vrindavan, Uttar Pradesh, India'}
-                <br />
-                Support: {siteSettings?.contact?.email || 'shubhankparihar4@gmail.com'}
+                {settings.business_name}
+                {settings.business_address ? (<><br />{settings.business_address}</>) : null}
+                {settings.gstin ? (<><br />GSTIN: {settings.gstin}</>) : null}
+                {settings.support_email ? (<><br />Email: {settings.support_email}</>) : null}
+                {settings.support_phone ? (<><br />Phone: {settings.support_phone}</>) : null}
               </p>
             </div>
             <div className="text-right">
