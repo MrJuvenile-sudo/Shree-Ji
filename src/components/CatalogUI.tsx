@@ -224,14 +224,16 @@ export function DbProductCard({ product, onQuickView, verifiedPriorPrice }: DbPr
         </div>
       </div>
 
-      <div className="flex flex-1 items-start justify-between gap-2 p-3">
+      <div className="flex flex-1 items-start justify-between gap-1.5 p-2.5 sm:gap-2 sm:p-3">
         <div className="min-w-0 flex-1">
-          <h3 className="font-heading text-base font-semibold leading-snug text-indigo-900">
+          <h3 className="font-heading text-sm font-semibold leading-snug text-indigo-900 sm:text-base">
             <Link to={`/products/${product.slug}`} className="line-clamp-2 transition-colors hover:text-gold-600">
               {product.name}
             </Link>
           </h3>
-          <p className="mt-0.5 truncate text-xs text-indigo-500">{product.theme_line}</p>
+          {product.theme_line && (
+            <p className="mt-0.5 truncate text-[0.7rem] text-indigo-500 sm:text-xs">{product.theme_line}</p>
+          )}
           <p className="mt-1.5 flex flex-wrap items-baseline gap-1.5 text-sm tabular-nums">
             {onSale && verifiedComparePrice ? (
               <>
@@ -250,7 +252,7 @@ export function DbProductCard({ product, onQuickView, verifiedPriorPrice }: DbPr
           onClick={() => toggleWishlist(product)}
           aria-label={wishlisted ? `Remove ${product.name} from wishlist` : `Add ${product.name} to wishlist`}
           aria-pressed={wishlisted}
-          className={`flex h-10 w-10 items-center justify-center transition-colors ${
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors sm:h-10 sm:w-10 ${
             wishlisted ? 'text-pink-600' : 'text-indigo-500 hover:text-rust-400'
           }`}
         >

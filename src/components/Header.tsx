@@ -210,8 +210,7 @@ export default function Header({ hideOnMobile = false }: { hideOnMobile?: boolea
   const dropdownPanel = 'grid max-h-[75vh] overflow-y-auto border border-gold-400/30 bg-ivory-100 shadow-[0_20px_50px_rgba(23,38,75,0.16)] md:grid-cols-[1.1fr_0.9fr_1fr]';
 
   const isHome = location.pathname === '/';
-  const showQuickCategoryStrip =
-    isHome || location.pathname.startsWith('/shop') || location.pathname.startsWith('/collections');
+  const showQuickCategoryStrip = isHome;
 
   return (
     <>
@@ -247,7 +246,7 @@ export default function Header({ hideOnMobile = false }: { hideOnMobile?: boolea
         }`}
       >
         {/* Main header row — Slim sticky Mobile Top Bar (Menu left · Logo centre · Search + Cart right) */}
-        <div ref={navRef} className="container-site relative flex h-14 items-center justify-between gap-2 lg:h-auto lg:gap-6 lg:py-2.5">
+        <div ref={navRef} className="container-site relative flex h-[60px] items-center justify-between gap-2 lg:h-auto lg:gap-6 lg:py-2">
           {/* Mobile Left: Menu */}
           <div className="flex flex-1 items-center lg:hidden">
             <button
@@ -263,12 +262,12 @@ export default function Header({ hideOnMobile = false }: { hideOnMobile?: boolea
 
           {/* Mobile Centre: Brand Logo */}
           <div className="flex shrink-0 items-center justify-center lg:hidden">
-            <Logo className="max-w-[110px]" />
+            <Logo priority size="mobile-header" />
           </div>
 
           {/* Desktop Left: Always render the canonical SHREEJI brand logo */}
           <div className="hidden shrink-0 items-center lg:flex">
-            <Logo className="max-w-[135px]" />
+            <Logo priority size="header" />
           </div>
 
           {/* Desktop center inline Search Bar with instant 1-letter live suggestions */}

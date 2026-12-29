@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { CheckCircle2, ImagePlus, MessageSquare, ShieldCheck, Star, Trash2, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import {
   fetchEligibleReviewItems,
@@ -15,13 +17,23 @@ import {
   type ReviewStarFilter,
 } from '@/lib/reviews';
 
-export function ReviewsSection({ productId, productName }: { productId: string; productName: string }) {
+export function ReviewsSection({
+  productId,
+  productName,
+  onSummaryChange,
+}: {
+  productId: string;
+  productName: string;
+  onSummaryChange?: (summary: { average: number; count: number; canReview: boolean }) => void;
+}) {
   const { user } = useAuth();
   const [payload, setPayload] = useState<ProductReviewsPayload | null>(null);
   const [eligibleItems, setEligibleItems] = useState<EligibleReviewItem[]>([]);
   const [filter, setFilter] = useState<ReviewStarFilter>('all');
   const [sort, setSort] = useState<ReviewSortOption>('newest');
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [hoverQuickStar, setHoverQuickStar] = useState<number>(0);
+  const [quickStarNotice, setQuickStarNotice] = useState<string | null>(null);
 
   const [composerOpen, setComposerOpen] = useState(false);
   const [selectedOrderItemId, setSelectedOrderItemId] = useState('');
@@ -122,10 +134,46 @@ export function ReviewsSection({ productId, productName }: { productId: string; 
     }
   };
 
+  const summary = useMemo(
+    () => (payload ? summarizeReviews(payload.reviews) : { average: 0, count: 0, counts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } }),
+    [payload]
+  );
+
+  useEffect(() => {
+    if (!onSummaryChange || !payload) return;
+    onSummaryChange({
+      average: summary.average,
+      count: summary.count,
+      canReview: Boolean(user && activeEligible),
+    });
+  }, [onSummaryChange, payload, summary.average, summary.count, user, activeEligible]);
+
   if (!payload || !payload.enabled) return null;
 
-  const summary = summarizeReviews(payload.reviews);
   const visibleReviews = filterAndSortReviews(payload.reviews, filter, sort);
+
+  const handleQuickStarPick = (star: number) => {
+    setQuickStarNotice(null);
+    if (user && activeEligible) {
+      setSelectedOrderItemId(activeEligible.order_item_id);
+      setRating(star);
+      if (activeEligible.review) {
+        setTitle(activeEligible.review.title);
+        setBody(activeEligible.review.body);
+        setPhotoPaths(activeEligible.review.photo_paths ?? []);
+      } else {
+        setTitle('');
+        setBody('');
+        setPhotoPaths([]);
+      }
+      setFormMsg(null);
+      setComposerOpen(true);
+    } else if (!user) {
+      setQuickStarNotice('Sign in to your account with a delivered order to give a verified star rating.');
+    } else {
+      setQuickStarNotice('Verified star ratings unlock once your order containing this product is marked Delivered.');
+    }
+  };
 
   return (
     <section
@@ -205,6 +253,56 @@ export function ReviewsSection({ productId, productName }: { productId: string; 
             </p>
           </div>
         )}
+
+        {/* Amazon / Flipkart interactive "Rate this Product" bar */}
+        <div className="mt-4 rounded-2xl border border-[#C6A15B]/30 bg-white p-4 shadow-sm sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-[#310A18]">
+                {activeEligible?.review ? 'Update your star rating' : 'Rate this product'}
+              </p>
+              <p className="text-xs text-slate-500">
+                {user && activeEligible
+                  ? 'Tap a star to open your verified review form.'
+                  : 'Verified buyers can rate 1 to 5 stars and add photos after delivery.'}
+              </p>
+            </div>
+            <div className="flex items-center gap-1" role="group" aria-label="Give star rating">
+              {[1, 2, 3, 4, 5].map((star) => {
+                const active = star <= (hoverQuickStar || (activeEligible?.review?.rating ?? 0));
+                return (
+                  <button
+                    key={star}
+                    type="button"
+                    onMouseEnter={() => setHoverQuickStar(star)}
+                    onMouseLeave={() => setHoverQuickStar(0)}
+                    onClick={() => handleQuickStarPick(star)}
+                    aria-label={`Rate ${star} star${star === 1 ? '' : 's'}`}
+                    className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-50/80 transition-colors hover:border-[#C6A15B] hover:bg-[#FFF9F1]"
+                  >
+                    <Star
+                      className={`h-5 w-5 transition-colors ${
+                        active ? 'fill-[#C6A15B] text-[#C6A15B]' : 'text-slate-300'
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {quickStarNotice && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900" role="status">
+              <span>{quickStarNotice}</span>
+              <Link
+                to={user ? '/account/orders' : '/account'}
+                className="font-bold text-[#64152F] underline underline-offset-2"
+              >
+                {user ? 'View My Orders →' : 'Sign In →'}
+              </Link>
+            </div>
+          )}
+        </div>
 
         {/* Customer's own existing/pending review notice */}
         {eligibleItems.some((i) => i.review) && (
@@ -509,9 +607,9 @@ export function ReviewsSection({ productId, productName }: { productId: string; 
           </p>
         )}
 
-        {lightboxUrl && (
+        {lightboxUrl && typeof document !== 'undefined' && createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4"
             onClick={() => setLightboxUrl(null)}
             role="dialog"
             aria-modal="true"
@@ -523,7 +621,8 @@ export function ReviewsSection({ productId, productName }: { productId: string; 
               className="max-h-[85vh] max-w-full rounded-xl bg-white object-contain shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             />
-          </div>
+          </div>,
+          document.body
         )}
       </div>
     </section>

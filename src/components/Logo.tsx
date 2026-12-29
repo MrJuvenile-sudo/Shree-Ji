@@ -5,6 +5,9 @@ import { buildGeneralWhatsAppMessage, buildWhatsAppChatUrl } from '@/lib/whatsap
 
 interface LogoProps {
   variant?: 'dark' | 'light';
+  size?: 'header' | 'mobile-header' | 'footer' | 'default';
+  align?: 'left' | 'center';
+  priority?: boolean;
   className?: string;
 }
 
@@ -19,27 +22,52 @@ const LOGO_SRC = {
   },
 } as const;
 
-export default function Logo({ variant = 'dark', className = '' }: LogoProps) {
+const SIZE_CLASSES: Record<NonNullable<LogoProps['size']>, string> = {
+  'mobile-header': 'h-[46px] sm:h-12 w-auto max-w-full',
+  header: 'h-[58px] xl:h-[64px] w-auto max-w-full',
+  footer: 'h-[76px] sm:h-[88px] w-auto max-w-full',
+  default: 'h-14 sm:h-16 w-auto max-w-full',
+};
+
+const SIZE_ATTR: Record<NonNullable<LogoProps['size']>, string> = {
+  'mobile-header': '96px',
+  header: '120px',
+  footer: '160px',
+  default: '(max-width: 640px) 110px, 140px',
+};
+
+export default function Logo({
+  variant = 'dark',
+  size = 'default',
+  align = 'center',
+  priority = false,
+  className = '',
+}: LogoProps) {
   const asset = LOGO_SRC[variant];
+  const shadowClass =
+    variant === 'light'
+      ? 'drop-shadow-[0_2px_8px_rgba(0,0,0,0.28)]'
+      : 'drop-shadow-[0_1px_6px_rgba(100,21,47,0.14)]';
+  const alignContainer = align === 'left' ? 'justify-start' : 'justify-center';
+  const objectPos = align === 'left' ? 'object-left' : 'object-center';
+
   return (
     <Link
       to="/"
-      className={`group relative inline-flex max-w-[210px] items-center ${className}`}
+      className={`group relative inline-flex shrink-0 items-center ${alignContainer} ${className}`}
       aria-label="SHREEJI — Divine Craft, Timeless Grace, go to homepage"
     >
       <img
         src={asset.src}
         srcSet={asset.srcSet}
-        sizes="(max-width: 640px) 140px, 210px"
+        sizes={SIZE_ATTR[size]}
         alt="SHREEJI — Divine Craft, Timeless Grace"
         width={420}
-        height={210}
-        decoding="async"
-        className="h-auto max-h-16 w-full object-contain drop-shadow-[0_2px_10px_rgba(100,21,47,0.18)] transition-all duration-500 group-hover:scale-[1.03] group-hover:drop-shadow-[0_4px_16px_rgba(198,161,91,0.45)] sm:max-h-[76px]"
-      />
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-0.5 left-1/2 h-px w-0 -translate-x-1/2 bg-gold-400/80 transition-all duration-500 group-hover:w-4/5"
+        height={260}
+        loading={priority ? 'eager' : 'lazy'}
+        decoding={priority ? 'sync' : 'async'}
+        {...(priority ? ({ fetchpriority: 'high' } as Record<string, string>) : {})}
+        className={`${SIZE_CLASSES[size]} ${objectPos} object-contain ${shadowClass} transition-transform duration-300 group-hover:scale-[1.02]`}
       />
     </Link>
   );

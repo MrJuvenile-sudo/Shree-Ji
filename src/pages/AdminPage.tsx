@@ -328,7 +328,9 @@ function AdminAuth() {
   return (
     <div className="min-h-screen bg-indigo-900 py-12">
       <div className="mx-auto max-w-md px-4 text-center">
-        <Logo variant="light" className="mx-auto" />
+        <div className="flex justify-center">
+          <Logo variant="light" size="footer" priority />
+        </div>
         <p className="mt-6 text-xs font-semibold uppercase tracking-widest2 text-gold-300">Private workspace</p>
         <p className="mt-2 text-sm text-ivory-200/75">Sign in with an approved SHREEJI staff account to continue.</p>
       </div>
@@ -846,7 +848,7 @@ function AdminWorkspace({
         <div ref={adminSearchRef} className="mx-auto max-w-[1440px] px-4 py-2.5 sm:px-6 lg:px-10">
           <div className="flex items-center justify-between gap-3 lg:gap-6">
             <div className="flex shrink-0 items-center gap-3">
-              <Logo variant="light" className="max-w-[115px] sm:max-w-[135px]" />
+              <Logo variant="light" size="mobile-header" priority />
               <span className="hidden h-5 w-px bg-gold-300/35 sm:block" />
               <span className="hidden text-[0.68rem] font-semibold uppercase tracking-widest2 text-gold-300 sm:block">
                 Admin

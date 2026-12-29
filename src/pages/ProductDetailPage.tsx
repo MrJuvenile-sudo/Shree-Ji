@@ -1,6 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronRight, Minus, Plus, ShoppingBag, RefreshCcw, Truck, MapPin, MessageCircle, ShieldCheck } from 'lucide-react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Heart,
+  MapPin,
+  MessageCircle,
+  Minus,
+  Plus,
+  RefreshCcw,
+  Share2,
+  ShieldCheck,
+  ShoppingBag,
+  Star,
+  Truck,
+} from 'lucide-react';
 import { useBusinessSettings } from '@/lib/settings';
 import { buildProductWhatsAppMessage, buildWhatsAppChatUrl } from '@/lib/whatsapp';
 import {
@@ -39,7 +54,7 @@ function DetailSkeleton() {
 export default function ProductDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const { addToCart } = useStore();
+  const { addToCart, toggleWishlist, isWishlisted } = useStore();
   const { settings } = useBusinessSettings();
   const [product, setProduct] = useState<Product | null>(null);
   const [verifiedPriorPrice, setVerifiedPriorPrice] = useState<number | null>(null);
@@ -53,6 +68,14 @@ export default function ProductDetailPage() {
   const [qty, setQty] = useState(1);
   const [pincode, setPincode] = useState('');
   const [pincodeMsg, setPincodeMsg] = useState<string | null>(null);
+  const [reviewSummary, setReviewSummary] = useState<{ average: number; count: number; canReview: boolean }>({
+    average: 0,
+    count: 0,
+    canReview: false,
+  });
+  const [shareMenuOpen, setShareMenuOpen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const touchSwipeXRef = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -140,6 +163,11 @@ export default function ProductDetailPage() {
   const onSale = Boolean(product && verifiedPriorPrice && verifiedPriorPrice > currentPrice);
 
   const seoProduct = product;
+  const onReviewSummaryChange = useCallback(
+    (s: { average: number; count: number; canReview: boolean }) => setReviewSummary(s),
+    []
+  );
+
   const resolvedDescription =
     seoProduct?.description?.trim() || settings.default_product_description.trim() || '';
 
@@ -235,6 +263,53 @@ export default function ProductDetailPage() {
   const category = product.categories;
   const selectedVariantId = selectedVariant?.id ?? null;
   const canBuy = !!selectedVariant && selectedVariant.stock > 0;
+  const wishlisted = isWishlisted(product.id);
+
+  const displayImages =
+    gallery.length > 0
+      ? gallery.map((g) => ({
+          id: g.id,
+          url: productImageUrl(g.storage_path),
+          alt: g.alt_text || `${product.name} — ${product.colour}`,
+        }))
+      : [
+          {
+            id: `${product.id}-main`,
+            url: productImageUrl(product.image_url),
+            alt: `${product.name} — ${product.colour}`,
+          },
+        ];
+  const safeIndex = Math.min(activeImage, Math.max(0, displayImages.length - 1));
+  const currentImg = displayImages[safeIndex];
+
+  const handleShare = async () => {
+    const shareUrl = window.location.href;
+    const shareText = `Check out ${product.name} on SHREEJI — ₹${currentPrice.toLocaleString('en-IN')}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: `${product.name} — SHREEJI`, text: shareText, url: shareUrl });
+        return;
+      } catch {
+        // User dismissed or native share unavailable; fall back to share popover
+      }
+    }
+    setShareMenuOpen((v) => !v);
+  };
+
+  const handleCopyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // ignore clipboard restriction
+    }
+  };
+
+  const scrollToReviews = () => {
+    const el = document.getElementById('reviews');
+    if (el) el.scrollIntoView({ behavior: 'smooth' });
+  };
 
   const handleAdd = () => {
     if (selectedVariantId) addToCart(product, selectedVariantId, qty);
@@ -282,34 +357,120 @@ export default function ProductDetailPage() {
         </nav>
       </div>
 
-      <div className="container-site grid gap-10 py-8 lg:grid-cols-2 lg:gap-16">
-        {/* Image gallery */}
+      <div className="container-site grid gap-8 py-6 sm:py-8 lg:grid-cols-2 lg:gap-16">
+        {/* Image Gallery with Wishlist, Share & Swipe */}
         <div>
-          <div className="relative aspect-[4/5] overflow-hidden bg-ivory-300">
-            {gallery.length > 0 ? (
-              <img
-                src={productImageUrl(gallery[Math.min(activeImage, gallery.length - 1)].storage_path)}
-                srcSet={imageSrcSet(productImageUrl(gallery[Math.min(activeImage, gallery.length - 1)].storage_path), [480, 720, 960])}
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                alt={`${product.name} — ${product.colour}`}
-                width={720}
-                height={900}
-                {...({ fetchpriority: 'high' } as Record<string, string>)}
-                loading="eager"
-                className="absolute inset-0 h-full w-full object-cover"
-              />
-            ) : (
-              <img
-                src={productImageUrl(product.image_url)}
-                srcSet={imageSrcSet(productImageUrl(product.image_url), [480, 720, 960])}
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                alt={`${product.name} — ${product.colour}`}
-                width={720}
-                height={900}
-                {...({ fetchpriority: 'high' } as Record<string, string>)}
-                loading="eager"
-                className="absolute inset-0 h-full w-full object-cover"
-              />
+          <div
+            className="group relative aspect-[4/5] overflow-hidden rounded-lg border border-gold-400/20 bg-ivory-300 select-none"
+            onTouchStart={(e) => {
+              touchSwipeXRef.current = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(e) => {
+              if (touchSwipeXRef.current === null || displayImages.length <= 1) return;
+              const endX = e.changedTouches[0]?.clientX ?? touchSwipeXRef.current;
+              const dx = endX - touchSwipeXRef.current;
+              touchSwipeXRef.current = null;
+              if (Math.abs(dx) > 40) {
+                setActiveImage((prev) =>
+                  dx < 0 ? (prev + 1) % displayImages.length : (prev - 1 + displayImages.length) % displayImages.length
+                );
+              }
+            }}
+          >
+            <img
+              src={currentImg.url}
+              srcSet={imageSrcSet(currentImg.url, [480, 720, 960])}
+              sizes="(max-width: 1024px) 100vw, 50vw"
+              alt={currentImg.alt}
+              width={720}
+              height={900}
+              {...({ fetchpriority: 'high' } as Record<string, string>)}
+              loading="eager"
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+
+            {/* Floating Wishlist & Share actions (top-right) */}
+            <div className="absolute right-3 top-3 z-10 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => toggleWishlist(product)}
+                aria-label={wishlisted ? `Remove ${product.name} from wishlist` : `Save ${product.name} to wishlist`}
+                aria-pressed={wishlisted}
+                className={`flex h-10 w-10 items-center justify-center rounded-full border bg-white/95 shadow-sm backdrop-blur-sm transition-colors ${
+                  wishlisted ? 'border-pink-300 text-pink-600' : 'border-gold-400/30 text-indigo-800 hover:text-pink-600'
+                }`}
+              >
+                <Heart className="h-4 w-4" fill={wishlisted ? 'currentColor' : 'none'} aria-hidden="true" />
+              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => void handleShare()}
+                  aria-label={`Share ${product.name}`}
+                  aria-expanded={shareMenuOpen}
+                  className="flex h-10 w-10 items-center justify-center rounded-full border border-gold-400/30 bg-white/95 text-indigo-800 shadow-sm backdrop-blur-sm transition-colors hover:text-[#64152F]"
+                >
+                  <Share2 className="h-4 w-4" aria-hidden="true" />
+                </button>
+                {shareMenuOpen && (
+                  <div className="absolute right-0 top-12 z-20 w-44 rounded-xl border border-gold-400/35 bg-white p-1.5 text-xs shadow-xl">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyShareLink()}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left font-medium text-indigo-900 hover:bg-cream-200/70"
+                    >
+                      <span>{copiedLink ? 'Link Copied!' : 'Copy Product Link'}</span>
+                      {copiedLink && <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />}
+                    </button>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(`${product.name} — SHREEJI\n${window.location.href}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setShareMenuOpen(false)}
+                      className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-2 font-medium text-emerald-800 hover:bg-emerald-50"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" /> Share on WhatsApp
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Left / Right gallery arrows when multiple photos */}
+            {displayImages.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setActiveImage((prev) => (prev - 1 + displayImages.length) % displayImages.length)}
+                  aria-label="Previous product photo"
+                  className="absolute left-2.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-gold-400/30 bg-white/90 text-indigo-900 shadow-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveImage((prev) => (prev + 1) % displayImages.length)}
+                  aria-label="Next product photo"
+                  className="absolute right-2.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-gold-400/30 bg-white/90 text-indigo-900 shadow-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100"
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </>
+            )}
+
+            {/* Bottom dots for multiple images */}
+            {displayImages.length > 1 && (
+              <div className="absolute bottom-3.5 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-indigo-950/45 px-2.5 py-1 backdrop-blur-sm">
+                {displayImages.map((img, i) => (
+                  <button
+                    key={img.id}
+                    type="button"
+                    aria-label={`Photo ${i + 1}`}
+                    onClick={() => setActiveImage(i)}
+                    className={`h-1.5 rounded-full transition-all ${i === safeIndex ? 'w-4 bg-white' : 'w-1.5 bg-white/55'}`}
+                  />
+                ))}
+              </div>
             )}
           </div>
           {gallery.length > 1 && (
@@ -319,9 +480,9 @@ export default function ProductDetailPage() {
                   key={image.id}
                   onClick={() => setActiveImage(index)}
                   aria-label={`Show photo ${index + 1} of ${product.name}`}
-                  aria-pressed={index === activeImage}
-                  className={`h-16 w-14 overflow-hidden border-2 transition-colors ${
-                    index === activeImage ? 'border-gold-500' : 'border-transparent opacity-70 hover:opacity-100'
+                  aria-pressed={index === safeIndex}
+                  className={`h-16 w-14 overflow-hidden rounded border-2 transition-colors ${
+                    index === safeIndex ? 'border-gold-500' : 'border-transparent opacity-70 hover:opacity-100'
                   }`}
                 >
                   <img src={productImageUrl(image.storage_path)} alt={image.alt_text || product.name} loading="lazy" decoding="async" width={112} height={128} className="h-full w-full object-cover" />
@@ -334,9 +495,41 @@ export default function ProductDetailPage() {
         {/* Buy panel */}
         <div>
           {product.theme_line && <p className="eyebrow text-gold-600">{product.theme_line}</p>}
-          <h1 className="mt-2 font-heading text-4xl leading-tight text-indigo-800 sm:text-5xl">
+          <h1 className="mt-2 font-heading text-3xl leading-tight text-indigo-800 sm:text-5xl">
             {product.name}
           </h1>
+
+          {/* Amazon / Flipkart Rating Pill + Quick Share */}
+          <div className="mt-3 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={scrollToReviews}
+              className="inline-flex items-center gap-1.5 rounded-full border border-gold-400/40 bg-ivory-100 px-3 py-1 text-xs font-semibold text-indigo-900 transition-colors hover:border-[#64152F]"
+            >
+              {reviewSummary.count > 0 ? (
+                <>
+                  <span className="inline-flex items-center gap-0.5 rounded bg-emerald-700 px-1.5 py-0.5 text-[0.7rem] font-bold text-white">
+                    {reviewSummary.average.toFixed(1)} <Star className="h-2.5 w-2.5 fill-white text-white" aria-hidden="true" />
+                  </span>
+                  <span>
+                    {reviewSummary.count} Verified Rating{reviewSummary.count === 1 ? '' : 's'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Star className="h-3.5 w-3.5 text-gold-600" aria-hidden="true" />
+                  <span>Rate &amp; Review</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleShare()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-indigo-700/20 bg-white px-3 py-1 text-xs font-semibold text-indigo-700 transition-colors hover:border-[#64152F] hover:text-[#64152F]"
+            >
+              <Share2 className="h-3.5 w-3.5" aria-hidden="true" /> Share
+            </button>
+          </div>
           <p className="mt-4 text-xl">
             {onSale && verifiedPriorPrice ? (
               <>
@@ -572,7 +765,7 @@ export default function ProductDetailPage() {
       </div>
 
       {/* Verified Buyer Reviews */}
-      <ReviewsSection productId={product.id} productName={product.name} />
+      <ReviewsSection productId={product.id} productName={product.name} onSummaryChange={onReviewSummaryChange} />
       {/* Related products */}
       {related.length > 0 && (
         <section className="bg-ivory-100 py-14" aria-labelledby="related-heading">

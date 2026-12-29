@@ -119,8 +119,8 @@ function Footer() {
       <div className="container-site grid gap-10 py-12 md:grid-cols-2 lg:grid-cols-4 lg:py-16">
         {/* Brand */}
         <div>
-          <Logo variant="light" className="!items-start" />
-          <p className="mt-5 max-w-xs text-sm leading-relaxed text-ivory-200/80">
+          <Logo variant="light" size="footer" align="left" />
+          <p className="mt-4 max-w-xs text-sm leading-relaxed text-ivory-200/80">
             {settings.footer_tagline ||
               'Bhakti in every thread. Grace in every design. A devotional fashion house inspired by Radha Rani, Shri Krishna and Vrindavan.'}
           </p>

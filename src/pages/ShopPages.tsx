@@ -31,9 +31,9 @@ function ShopHeader({
 }) {
   return (
     <div className="bg-indigo-900">
-      <div className="container-site py-4 sm:py-7">
-        <nav aria-label="Breadcrumb" className="mb-1.5 sm:mb-2">
-          <ol className="flex flex-wrap items-center gap-1 text-[0.68rem] text-ivory-200/70 sm:text-xs">
+      <div className="container-site py-3.5 sm:py-6">
+        <nav aria-label="Breadcrumb" className="mb-1 sm:mb-1.5">
+          <ol className="flex flex-wrap items-center gap-1 text-[0.68rem] text-ivory-200/75 sm:text-xs">
             {crumbs.map((b, i) => (
               <li key={i} className="flex items-center gap-1">
                 {b.to ? (
@@ -48,8 +48,8 @@ function ShopHeader({
             ))}
           </ol>
         </nav>
-        <h1 className="font-heading text-2xl font-bold text-ivory-100 sm:text-3xl xl:text-4xl">{title}</h1>
-        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ivory-200/80 sm:mt-1.5 sm:text-sm line-clamp-2">{intro}</p>
+        <h1 className="font-heading text-xl font-bold text-ivory-100 sm:text-3xl xl:text-4xl">{title}</h1>
+        <p className="mt-1 hidden max-w-2xl text-sm leading-relaxed text-ivory-200/80 sm:block line-clamp-2">{intro}</p>
       </div>
     </div>
   );
@@ -175,12 +175,12 @@ export function ProductListing({
       {/* Category chips + Filter & Sort toolbar */}
       {showFilters && (
         <div className="border-b border-slate-200 bg-white">
-          <div className="container-site space-y-2.5 py-2.5 sm:py-3">
+          <div className="container-site space-y-2 py-2 sm:py-2.5">
             {categories.length > 0 && !searchQuery && (
-              <nav className="no-scrollbar flex items-center gap-1.5 overflow-x-auto" aria-label="Shop categories">
+              <nav className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5" aria-label="Shop categories">
                 <Link
                   to="/shop"
-                  className={`min-h-[34px] shrink-0 inline-flex items-center rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                  className={`min-h-[32px] shrink-0 inline-flex items-center rounded-full border px-3 text-xs font-semibold transition-colors ${
                     !categoryId && !vrindavan && !collectionId && !audience
                       ? 'border-[#64152F] bg-[#64152F] text-ivory-100 shadow-sm'
                       : 'border-gold-400/35 bg-ivory-100 text-indigo-800 hover:border-gold-500'
@@ -192,7 +192,7 @@ export function ProductListing({
                   <Link
                     key={cat.id}
                     to={`/shop/category/${cat.slug}`}
-                    className={`min-h-[34px] shrink-0 inline-flex items-center rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                    className={`min-h-[32px] shrink-0 inline-flex items-center rounded-full border px-3 text-xs font-semibold transition-colors ${
                       categoryId === cat.id
                         ? 'border-[#64152F] bg-[#64152F] text-ivory-100 shadow-sm'
                         : 'border-gold-400/35 bg-ivory-100 text-indigo-800 hover:border-gold-500'
@@ -204,7 +204,7 @@ export function ProductListing({
                 {hasVrindavan && (
                   <Link
                     to="/collections/vrindavan"
-                    className={`min-h-[34px] shrink-0 inline-flex items-center rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                    className={`min-h-[32px] shrink-0 inline-flex items-center rounded-full border px-3 text-xs font-semibold transition-colors ${
                       vrindavan
                         ? 'border-[#64152F] bg-[#64152F] text-ivory-100 shadow-sm'
                         : 'border-gold-400/40 bg-gold-400/15 text-indigo-900 hover:border-gold-500'
@@ -216,8 +216,8 @@ export function ProductListing({
               </nav>
             )}
 
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto" role="group" aria-label="Filter products">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto" role="group" aria-label="Filter products">
                 {!audience && AUDIENCE_FILTERS.map((f) => {
                   const active = (f.id || undefined) === fit;
                   return (
@@ -225,7 +225,7 @@ export function ProductListing({
                       key={f.id || 'all'}
                       onClick={() => setParam('fit', f.id)}
                       aria-pressed={active}
-                      className={`min-h-[34px] shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors sm:min-h-[38px] sm:px-4 ${
+                      className={`min-h-[32px] shrink-0 rounded-full border px-3 text-xs font-semibold transition-colors sm:min-h-[34px] sm:px-3.5 ${
                         active
                           ? 'border-indigo-800 bg-indigo-800 text-ivory-100 shadow-sm'
                           : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 hover:bg-white'
@@ -238,7 +238,7 @@ export function ProductListing({
                 <button
                   onClick={() => setParam('instock', inStock ? '' : '1')}
                   aria-pressed={inStock}
-                  className={`min-h-[34px] shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors sm:min-h-[38px] sm:px-4 ${
+                  className={`min-h-[32px] shrink-0 rounded-full border px-3 text-xs font-semibold transition-colors sm:min-h-[34px] sm:px-3.5 ${
                     inStock
                       ? 'border-gold-500 bg-gold-400 text-indigo-900 shadow-sm'
                       : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 hover:bg-white'
@@ -248,25 +248,23 @@ export function ProductListing({
                 </button>
               </div>
 
-              <div className="flex items-center justify-between gap-3 sm:justify-end">
+              <div className="flex shrink-0 items-center gap-2.5">
                 {!loading && products && (
-                  <span className="text-xs font-medium text-slate-500">
+                  <span className="hidden text-xs font-medium text-slate-500 sm:inline">
                     {products.length} piece{products.length === 1 ? '' : 's'}
                   </span>
                 )}
-                <div className="shrink-0">
-                  <label htmlFor="sort" className="sr-only">Sort products</label>
-                  <select
-                    id="sort"
-                    value={sort}
-                    onChange={(e) => setParam('sort', e.target.value)}
-                    className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 focus:border-indigo-700 focus:bg-white focus:outline-none sm:min-h-[38px] sm:text-sm"
-                  >
-                    {SORTS.map((s) => (
-                      <option key={s.id} value={s.id}>{s.label}</option>
-                    ))}
-                  </select>
-                </div>
+                <label htmlFor="sort" className="sr-only">Sort products</label>
+                <select
+                  id="sort"
+                  value={sort}
+                  onChange={(e) => setParam('sort', e.target.value)}
+                  className="min-h-[32px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-800 focus:border-indigo-700 focus:bg-white focus:outline-none sm:min-h-[34px]"
+                >
+                  {SORTS.map((s) => (
+                    <option key={s.id} value={s.id}>{s.label}</option>
+                  ))}
+                </select>
               </div>
             </div>
           </div>

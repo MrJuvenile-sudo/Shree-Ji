@@ -1293,7 +1293,7 @@ export function InvoicePage() {
                 src="/Shreeji_Divine_Craft_Logo.webp"
                 alt="SHREEJI — Divine Craft, Timeless Grace"
                 width={420}
-                height={210}
+                height={260}
                 loading="eager"
                 decoding="sync"
                 onLoad={() => setLogoReady(true)}

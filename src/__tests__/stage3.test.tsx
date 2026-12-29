@@ -93,12 +93,27 @@ describe('Stage 3: Store Upgrades', () => {
   it('renders optimized WebP logo with responsive srcSet', () => {
     render(
       <MemoryRouter>
-        <Logo variant="dark" />
+        <Logo variant="dark" priority size="header" />
       </MemoryRouter>
     );
     const img = screen.getByAltText(/SHREEJI/i) as HTMLImageElement;
     expect(img.getAttribute('src')).toBe('/Shreeji_Divine_Craft_Logo.webp');
     expect(img.getAttribute('srcset')).toContain('/Shreeji_Divine_Craft_Logo-sm.webp 210w');
+    expect(img.getAttribute('loading')).toBe('eager');
+    expect(img.getAttribute('height')).toBe('260');
+  });
+
+  it('renders flush-left light logo cleanly for footer without w-full distortion', () => {
+    render(
+      <MemoryRouter>
+        <Logo variant="light" size="footer" align="left" />
+      </MemoryRouter>
+    );
+    const img = screen.getByAltText(/SHREEJI/i) as HTMLImageElement;
+    expect(img.getAttribute('src')).toBe('/SHREEJI_Divine_Craft_Logo_light.webp');
+    expect(img.className).toContain('object-left');
+    expect(img.className).toContain('w-auto');
+    expect(img.getAttribute('loading')).toBe('lazy');
   });
 
   it('generates multi-width WebP srcSet for Pexels URLs and ignores arbitrary URLs', () => {
@@ -151,5 +166,17 @@ describe('Stage 3: Store Upgrades', () => {
     const header = container.querySelector('header');
     expect(header?.className).toContain('sticky');
     expect(header?.parentElement).toBe(rootDiv);
+  });
+
+  it('omits duplicate quick category strip from mobile Header on /shop', () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/shop']}>
+        <Layout>
+          <div>Shop content</div>
+        </Layout>
+      </MemoryRouter>
+    );
+    const headerQuickNav = container.querySelector('header nav[aria-label="Quick categories"]');
+    expect(headerQuickNav).toBeNull();
   });
 });

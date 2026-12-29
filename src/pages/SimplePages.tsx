@@ -154,6 +154,7 @@ export function AccountPage() {
   const paymentSettings = usePaymentSettings();
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
   const [ordersError, setOrdersError] = useState(false);
+  const [adminRole, setAdminRole] = useState<string | null>(null);
   const [savedDraftAddress] = useState<SavedDraftAddress | null>(() => loadSavedAddress());
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
@@ -186,6 +187,20 @@ export function AccountPage() {
       }
     };
     void fetchRecentOrders();
+    Promise.resolve(supabase.rpc('admin_get_my_access'))
+      .then((res) => {
+        if (cancelled) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        const r = (rows[0] as { role?: string } | undefined)?.role;
+        if (!res.error && r && ['owner', 'super_admin', 'manager', 'admin', 'order_staff', 'staff'].includes(r)) {
+          setAdminRole(r);
+        } else {
+          setAdminRole(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAdminRole(null);
+      });
 
     const channel = supabase
       .channel(`account-orders-${user.id}`)
@@ -194,6 +209,20 @@ export function AccountPage() {
         { event: '*', schema: 'public', table: 'orders', filter: `user_id=eq.${user.id}` },
         () => {
           void fetchRecentOrders();
+    Promise.resolve(supabase.rpc('admin_get_my_access'))
+      .then((res) => {
+        if (cancelled) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        const r = (rows[0] as { role?: string } | undefined)?.role;
+        if (!res.error && r && ['owner', 'super_admin', 'manager', 'admin', 'order_staff', 'staff'].includes(r)) {
+          setAdminRole(r);
+        } else {
+          setAdminRole(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAdminRole(null);
+      });
         }
       )
       .subscribe();
@@ -201,6 +230,20 @@ export function AccountPage() {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         void fetchRecentOrders();
+    Promise.resolve(supabase.rpc('admin_get_my_access'))
+      .then((res) => {
+        if (cancelled) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        const r = (rows[0] as { role?: string } | undefined)?.role;
+        if (!res.error && r && ['owner', 'super_admin', 'manager', 'admin', 'order_staff', 'staff'].includes(r)) {
+          setAdminRole(r);
+        } else {
+          setAdminRole(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAdminRole(null);
+      });
       }
     };
     window.addEventListener('focus', onVisible);
@@ -497,6 +540,25 @@ export function AccountPage() {
                 <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-indigo-400" aria-hidden="true" />
               </Link>
             )}
+            {adminRole && (
+              <Link
+                to="/admin"
+                className="group flex items-start gap-3.5 border border-[#64152F]/40 bg-[#64152F] p-4 text-ivory-100 transition-all hover:bg-[#4C0F23] hover:shadow-sm"
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm bg-gold-400/20 text-gold-300">
+                  <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-heading text-base font-semibold text-white">
+                    Open Admin &amp; POS Workspace
+                  </p>
+                  <p className="mt-0.5 text-xs text-ivory-200/85">
+                    Manage orders, verify UPI payments, stock &amp; counter POS
+                  </p>
+                </div>
+                <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-gold-300" aria-hidden="true" />
+              </Link>
+            )}
           </div>
         </section>
 
@@ -650,10 +712,10 @@ function AuthPanel() {
                   srcSet="/Shreeji_Divine_Craft_Logo-sm.webp 210w, /Shreeji_Divine_Craft_Logo.webp 420w"
                   sizes="150px"
                   width={420}
-                  height={210}
+                  height={260}
                   decoding="async"
                   alt="SHREEJI — Divine Craft, Timeless Grace"
-                  className="h-9 w-auto object-contain"
+                  className="h-10 w-auto object-contain"
                 />
               </Link>
               <h1 className="mt-1 font-heading text-2xl font-bold leading-snug text-ivory-100 sm:text-3xl">
