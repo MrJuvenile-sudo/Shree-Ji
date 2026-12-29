@@ -171,7 +171,9 @@ function toLocalInput(iso: string): string {
 }
 
 function buildStateFromProduct(product: AdminProductRow): WizardState {
-  const link = product.product_collections?.[0];
+  const link =
+    product.product_collections?.find((c) => c.show_in_menu || c.is_featured || c.menu_order > 0) ??
+    product.product_collections?.[0];
   const variantStock: Record<string, string> = {};
   for (const v of product.product_variants ?? []) {
     variantStock[v.id] = String(v.stock);
@@ -469,28 +471,43 @@ function ProductWizardBody({
       }
 
       if (numericSale !== null) {
-        await supabase.rpc('admin_set_sale_price', {
+        const saleCreateRes = await supabase.rpc('admin_set_sale_price', {
           p_product_id: newId,
           p_sale_price: Math.round(numericSale),
           p_sale_starts_at: draft.saleStart ? new Date(draft.saleStart).toISOString() : null,
           p_sale_ends_at: draft.saleEnd ? new Date(draft.saleEnd).toISOString() : null,
         });
+        if (saleCreateRes.error) {
+          setBusy(false);
+          setError(friendlyError(saleCreateRes.error));
+          return;
+        }
       }
 
       if (draft.selectedCollections.length > 0) {
-        await supabase.rpc('admin_set_product_collections', {
+        const colCreateRes = await supabase.rpc('admin_set_product_collections', {
           p_product_id: newId,
           p_collection_ids: draft.selectedCollections,
         });
+        if (colCreateRes.error) {
+          setBusy(false);
+          setError(friendlyError(colCreateRes.error));
+          return;
+        }
       }
 
-      if (draft.vrindavan || draft.showInMenu) {
-        await supabase.rpc('admin_update_vrindavan_menu', {
+      if (draft.vrindavan || draft.showInMenu || draft.isFeatured) {
+        const menuCreateRes = await supabase.rpc('admin_update_vrindavan_menu', {
           p_product_id: newId,
           p_show_in_menu: draft.showInMenu,
           p_menu_order: Number(draft.menuOrder || 0),
           p_is_featured: draft.isFeatured,
         });
+        if (menuCreateRes.error) {
+          setBusy(false);
+          setError(friendlyError(menuCreateRes.error));
+          return;
+        }
       }
 
       if (!draft.reviewsEnabled) {
@@ -498,7 +515,12 @@ function ProductWizardBody({
       }
 
       if (publishState) {
-        await supabase.rpc('admin_set_product_published', { p_product_id: newId, p_published: true });
+        const pubRes = await supabase.rpc('admin_set_product_published', { p_product_id: newId, p_published: true });
+        if (pubRes.error) {
+          setBusy(false);
+          setError(friendlyError(pubRes.error));
+          return;
+        }
       }
 
       setBusy(false);
@@ -560,18 +582,6 @@ function ProductWizardBody({
       return;
     }
 
-    const menuRes = await supabase.rpc('admin_update_vrindavan_menu', {
-      p_product_id: product.id,
-      p_show_in_menu: draft.showInMenu,
-      p_menu_order: Number(draft.menuOrder || 0),
-      p_is_featured: draft.isFeatured,
-    });
-    if (menuRes.error) {
-      setBusy(false);
-      setError(friendlyError(menuRes.error));
-      return;
-    }
-
     const colRes = await supabase.rpc('admin_set_product_collections', {
       p_product_id: product.id,
       p_collection_ids: draft.selectedCollections,
@@ -580,6 +590,26 @@ function ProductWizardBody({
       setBusy(false);
       setError(friendlyError(colRes.error));
       return;
+    }
+
+    const vrindavanCol = collections.find((c) => c.slug === 'vrindavan');
+    const inVrindavan =
+      draft.vrindavan ||
+      draft.showInMenu ||
+      draft.isFeatured ||
+      (vrindavanCol ? draft.selectedCollections.includes(vrindavanCol.id) : false);
+    if (inVrindavan) {
+      const menuRes = await supabase.rpc('admin_update_vrindavan_menu', {
+        p_product_id: product.id,
+        p_show_in_menu: draft.showInMenu,
+        p_menu_order: Number(draft.menuOrder || 0),
+        p_is_featured: draft.isFeatured,
+      });
+      if (menuRes.error) {
+        setBusy(false);
+        setError(friendlyError(menuRes.error));
+        return;
+      }
     }
 
     if (!imagesLoading) {
