@@ -98,9 +98,9 @@ describe('Stage 3: Store Upgrades', () => {
     );
     const img = screen.getByAltText(/SHREEJI/i) as HTMLImageElement;
     expect(img.getAttribute('src')).toBe('/Shreeji_Divine_Craft_Logo.webp');
-    expect(img.getAttribute('srcset')).toContain('/Shreeji_Divine_Craft_Logo-sm.webp 210w');
+    expect(img.getAttribute('srcset')).toContain('/Shreeji_Divine_Craft_Logo-sm.webp 420w');
     expect(img.getAttribute('loading')).toBe('eager');
-    expect(img.getAttribute('height')).toBe('260');
+    expect(img.getAttribute('height')).toBe('520');
   });
 
   it('renders flush-left light logo cleanly for footer without w-full distortion', () => {
@@ -113,7 +113,7 @@ describe('Stage 3: Store Upgrades', () => {
     expect(img.getAttribute('src')).toBe('/SHREEJI_Divine_Craft_Logo_light.webp');
     expect(img.className).toContain('object-left');
     expect(img.className).toContain('w-auto');
-    expect(img.getAttribute('loading')).toBe('lazy');
+    expect(img.getAttribute('loading')).toBe('eager');
   });
 
   it('generates multi-width WebP srcSet for Pexels URLs and ignores arbitrary URLs', () => {

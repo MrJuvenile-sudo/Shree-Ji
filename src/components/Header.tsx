@@ -246,7 +246,7 @@ export default function Header({ hideOnMobile = false }: { hideOnMobile?: boolea
         }`}
       >
         {/* Main header row — Slim sticky Mobile Top Bar (Menu left · Logo centre · Search + Cart right) */}
-        <div ref={navRef} className="container-site relative flex h-[60px] items-center justify-between gap-2 lg:h-auto lg:gap-6 lg:py-2">
+        <div ref={navRef} className="container-site relative flex h-[64px] items-center justify-between gap-2 lg:h-auto lg:gap-6 lg:py-2">
           {/* Mobile Left: Menu */}
           <div className="flex flex-1 items-center lg:hidden">
             <button

@@ -14,26 +14,26 @@ interface LogoProps {
 const LOGO_SRC = {
   dark: {
     src: '/Shreeji_Divine_Craft_Logo.webp',
-    srcSet: '/Shreeji_Divine_Craft_Logo-sm.webp 210w, /Shreeji_Divine_Craft_Logo.webp 420w',
+    srcSet: '/Shreeji_Divine_Craft_Logo-sm.webp 420w, /Shreeji_Divine_Craft_Logo.webp 840w',
   },
   light: {
     src: '/SHREEJI_Divine_Craft_Logo_light.webp',
-    srcSet: '/SHREEJI_Divine_Craft_Logo_light-sm.webp 210w, /SHREEJI_Divine_Craft_Logo_light.webp 420w',
+    srcSet: '/SHREEJI_Divine_Craft_Logo_light-sm.webp 420w, /SHREEJI_Divine_Craft_Logo_light.webp 840w',
   },
 } as const;
 
 const SIZE_CLASSES: Record<NonNullable<LogoProps['size']>, string> = {
-  'mobile-header': 'h-[46px] sm:h-12 w-auto max-w-full',
-  header: 'h-[58px] xl:h-[64px] w-auto max-w-full',
-  footer: 'h-[76px] sm:h-[88px] w-auto max-w-full',
-  default: 'h-14 sm:h-16 w-auto max-w-full',
+  'mobile-header': 'h-[54px] sm:h-[58px] w-auto max-w-full',
+  header: 'h-[68px] xl:h-[74px] w-auto max-w-full',
+  footer: 'h-[100px] sm:h-[112px] w-auto max-w-full',
+  default: 'h-16 sm:h-[72px] w-auto max-w-full',
 };
 
 const SIZE_ATTR: Record<NonNullable<LogoProps['size']>, string> = {
-  'mobile-header': '96px',
-  header: '120px',
-  footer: '160px',
-  default: '(max-width: 640px) 110px, 140px',
+  'mobile-header': '(max-width: 640px) 120px, 140px',
+  header: '(max-width: 1280px) 140px, 240px',
+  footer: '220px',
+  default: '(max-width: 640px) 120px, 200px',
 };
 
 export default function Logo({
@@ -62,9 +62,9 @@ export default function Logo({
         srcSet={asset.srcSet}
         sizes={SIZE_ATTR[size]}
         alt="SHREEJI — Divine Craft, Timeless Grace"
-        width={420}
-        height={260}
-        loading={priority ? 'eager' : 'lazy'}
+        width={840}
+        height={520}
+        loading="eager"
         decoding={priority ? 'sync' : 'async'}
         {...(priority ? ({ fetchpriority: 'high' } as Record<string, string>) : {})}
         className={`${SIZE_CLASSES[size]} ${objectPos} object-contain ${shadowClass} transition-transform duration-300 group-hover:scale-[1.02]`}

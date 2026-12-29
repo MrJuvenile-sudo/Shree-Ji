@@ -293,8 +293,8 @@ function UpiPaySection({
               <img
                 src="/Shreeji_Divine_Craft_Logo-sm.webp"
                 alt="SHREEJI"
-                width={210}
-                height={130}
+                width={420}
+                height={260}
                 decoding="async"
                 className="h-full w-full object-contain"
               />

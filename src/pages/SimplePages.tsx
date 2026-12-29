@@ -709,13 +709,13 @@ function AuthPanel() {
               >
                 <img
                   src="/Shreeji_Divine_Craft_Logo.webp"
-                  srcSet="/Shreeji_Divine_Craft_Logo-sm.webp 210w, /Shreeji_Divine_Craft_Logo.webp 420w"
+                  srcSet="/Shreeji_Divine_Craft_Logo-sm.webp 420w, /Shreeji_Divine_Craft_Logo.webp 840w"
                   sizes="150px"
-                  width={420}
-                  height={260}
+                  width={840}
+                  height={520}
                   decoding="async"
                   alt="SHREEJI — Divine Craft, Timeless Grace"
-                  className="h-10 w-auto object-contain"
+                  className="h-12 w-auto object-contain"
                 />
               </Link>
               <h1 className="mt-1 font-heading text-2xl font-bold leading-snug text-ivory-100 sm:text-3xl">
