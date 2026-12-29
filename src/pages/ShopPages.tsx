@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { buildCatalogSchema, useSeo } from '@/lib/seo';
+import { buildBreadcrumbSchema, buildCatalogSchema, useSeo } from '@/lib/seo';
 import { ArrowUpRight, ChevronRight } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
@@ -118,23 +118,29 @@ export function ProductListing({
   }, []);
 
   const catalogTitle = searchQuery ? `Search “${searchQuery}” — SHREEJI` : `${title} — SHREEJI`;
-  const catalogJsonLd = useMemo(
-    () =>
-      products && products.length > 0
-        ? buildCatalogSchema({
-            origin: window.location.origin,
-            canonicalPath: location.pathname,
-            title: catalogTitle,
-            description: intro,
-            products,
-          })
-        : null,
-    [products, location.pathname, catalogTitle, intro]
-  );
+  const catalogJsonLd = useMemo(() => {
+    const origin = window.location.origin;
+    const breadcrumb = buildBreadcrumbSchema(
+      origin,
+      crumbs.map((c) => ({ name: c.label, path: c.to }))
+    );
+    if (!products || products.length === 0) return [breadcrumb];
+    return [
+      breadcrumb,
+      buildCatalogSchema({
+        origin,
+        canonicalPath: location.pathname,
+        title: catalogTitle,
+        description: intro,
+        products,
+      }),
+    ];
+  }, [products, location.pathname, catalogTitle, intro, crumbs]);
 
   useSeo({
     title: catalogTitle,
     description: intro,
+    keywords: `SHREEJI, ${title}, devotional clothing, cotton t-shirts India, Vrindavan fashion`,
     canonicalPath: location.pathname,
     noindex: Boolean(searchQuery),
     jsonLd: catalogJsonLd,

@@ -31,7 +31,7 @@ import {
 } from '@/lib/products';
 import { ErrorState } from '@/components/CatalogUI';
 import { supabase } from '@/lib/supabase';
-import { buildProductSchema, useSeo } from '@/lib/seo';
+import { buildBreadcrumbSchema, buildProductSchema, useSeo } from '@/lib/seo';
 import ProductCarousel from '@/components/ProductCarousel';
 import { ReviewsSection } from '@/components/ReviewsSection';
 import { evaluateShippingAndPincode } from '@/lib/cart';
@@ -182,31 +182,74 @@ export default function ProductDetailPage() {
     '';
 
   const resolvedDescription =
-    seoProduct?.description?.trim() || settings.default_product_description.trim() || '';
+    seoProduct?.seo_description?.trim() ||
+    seoProduct?.description?.trim() ||
+    settings.default_product_description.trim() ||
+    '';
 
-  const productJsonLd = useMemo(
-    () =>
-      seoProduct
-        ? buildProductSchema(seoProduct, {
-            origin: window.location.origin,
-            description: resolvedDescription,
-            imageUrl: productImageUrl(seoProduct.image_url),
-            ratingValue: reviewSummary.average,
-            reviewCount: reviewSummary.count,
-          })
-        : null,
-    [seoProduct, resolvedDescription, reviewSummary.average, reviewSummary.count]
-  );
+  const resolvedTitle = seoProduct
+    ? seoProduct.seo_title?.trim() || `${seoProduct.name} — SHREEJI`
+    : notFound
+      ? 'Piece Not Found — SHREEJI'
+      : 'Product — SHREEJI';
+
+  const productJsonLd = useMemo(() => {
+    if (!seoProduct) return null;
+    const origin = window.location.origin;
+    const crumbs: { name: string; path?: string }[] = [
+      { name: 'Home', path: '/' },
+      { name: 'Shop', path: '/shop' },
+    ];
+    if (seoProduct.categories?.slug && seoProduct.categories?.label) {
+      crumbs.push({
+        name: seoProduct.categories.label,
+        path: `/shop/category/${seoProduct.categories.slug}`,
+      });
+    }
+    crumbs.push({ name: seoProduct.name, path: `/products/${seoProduct.slug}` });
+
+    const allGalleryUrls = Array.from(
+      new Set(
+        [seoProduct.image_url, seoProduct.hover_image_url, ...gallery.map((g) => g.storage_path)]
+          .map((p) => productImageUrl(p))
+          .filter(Boolean)
+      )
+    );
+
+    return [
+      buildBreadcrumbSchema(origin, crumbs),
+      buildProductSchema(seoProduct, {
+        origin,
+        description: resolvedDescription,
+        imageUrl: productImageUrl(seoProduct.image_url),
+        imageUrls: allGalleryUrls,
+        ratingValue: reviewSummary.average,
+        reviewCount: reviewSummary.count,
+        shippingFee: settings.shipping_fee,
+        freeShippingThreshold: settings.free_shipping_threshold,
+      }),
+    ];
+  }, [
+    seoProduct,
+    resolvedDescription,
+    gallery,
+    reviewSummary.average,
+    reviewSummary.count,
+    settings.shipping_fee,
+    settings.free_shipping_threshold,
+  ]);
 
   useSeo({
-    title: seoProduct
-      ? `${seoProduct.name} — SHREEJI`
-      : 'Product — SHREEJI',
+    title: resolvedTitle,
     description:
       resolvedDescription ||
       'Devotional fashion inspired by Radha Rani, Shri Krishna and Vrindavan. Divine Craft, Timeless Grace.',
+    keywords: seoProduct?.seo_keywords?.trim() || undefined,
+    type: seoProduct ? 'product' : 'website',
     image: seoProduct ? productImageUrl(seoProduct.image_url) : undefined,
+    imageAlt: seoProduct ? `${seoProduct.name} — SHREEJI` : undefined,
     canonicalPath: seoProduct ? `/products/${seoProduct.slug}` : undefined,
+    noindex: notFound,
     jsonLd: productJsonLd,
   });
 

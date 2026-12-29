@@ -8,6 +8,8 @@ import { supabase } from '@/lib/supabase';
 import { isValidUpiVpa, useBusinessSettings } from '@/lib/settings';
 import { productImageUrl } from '@/lib/products';
 import { evaluateShippingAndPincode } from '@/lib/cart';
+import { useSeo } from '@/lib/seo';
+import { triggerOwnerNotificationDispatch } from '@/lib/whatsapp';
 import {
   EMPTY_ADDRESS_FIELDS,
   INDIAN_STATES,
@@ -73,6 +75,12 @@ function loadCheckoutDraft(): Partial<CheckoutDraft> {
 }
 
 export default function CheckoutPage() {
+  useSeo({
+    title: 'Checkout — SHREEJI',
+    description: 'Complete delivery details and choose UPI, WhatsApp, or Cash on Delivery.',
+    canonicalPath: '/checkout',
+    noindex: true,
+  });
   const { user, loading: authLoading } = useAuth();
   const { cart, totals, clearCart } = useStore();
   const navigate = useNavigate();
@@ -274,6 +282,7 @@ export default function CheckoutPage() {
 
       const result = data as { guest_token?: string };
       if (!result?.guest_token) throw new Error('unexpected');
+      triggerOwnerNotificationDispatch();
 
       if (user && saveAddressChecked && !selectedAddressId) {
         await saveUserAddress(user.id, {

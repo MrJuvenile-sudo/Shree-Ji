@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import AddressBookPage from '@/pages/AddressBookPage';
 import { AccountPage } from '@/pages/SimplePages';
 import { normalizeIndianPhone, validateAddressFields, type SavedAddress } from '@/lib/addresses';
+import { supabase } from '@/lib/supabase';
 
 const mockAddresses: SavedAddress[] = [
   {
@@ -141,6 +142,22 @@ describe('My Account -> Address Management (Amazon/Flipkart flow)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockFetchUserAddresses.mockResolvedValue(mockAddresses);
+    vi.spyOn(supabase, 'channel').mockReturnValue({
+      on: vi.fn().mockReturnThis(),
+      subscribe: vi.fn().mockReturnThis(),
+    } as never);
+    vi.spyOn(supabase, 'removeChannel').mockResolvedValue('ok' as never);
+    vi.spyOn(supabase, 'from').mockImplementation((() => {
+      const chain = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        order: vi.fn().mockResolvedValue({ data: [], error: null }),
+        maybeSingle: vi.fn().mockResolvedValue({ data: { phone: '9876543210' }, error: null }),
+        update: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+      };
+      return chain;
+    }) as never);
   });
 
   it('normalizes Indian phones and validates required address fields', () => {
@@ -231,5 +248,41 @@ describe('My Account -> Address Management (Amazon/Flipkart flow)', () => {
     await waitFor(() => {
       expect(mockDeleteUserAddress).toHaveBeenCalledWith('user-1', 'addr-1');
     });
+  });
+
+  it('removes the mobile input section from AccountPage and shows Admin Workspace ONLY to admins', async () => {
+    const rpcSpy = vi.spyOn(supabase, 'rpc').mockResolvedValue({
+      data: [{ role: 'customer', assigned_modules: [] }],
+      error: null,
+    } as never);
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/account']}>
+        <AccountPage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Your Addresses/i })).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Registered Mobile Number/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Save Mobile No/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Open Admin & POS Workspace/i })).not.toBeInTheDocument();
+
+    rpcSpy.mockResolvedValue({
+      data: [{ role: 'super_admin', assigned_modules: [] }],
+      error: null,
+    } as never);
+
+    rerender(
+      <MemoryRouter initialEntries={['/account']}>
+        <AccountPage key="admin-check" />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /Open Admin & POS Workspace/i })).toHaveAttribute('href', '/admin');
+    });
+    rpcSpy.mockRestore();
   });
 });

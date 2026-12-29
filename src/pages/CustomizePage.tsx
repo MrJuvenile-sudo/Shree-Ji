@@ -16,7 +16,8 @@ import { supabase } from '@/lib/supabase';
 import { fetchProducts, productImageUrl, type Product } from '@/lib/products';
 import { uploadDesignImage, uploadDesignPreviewBlob } from '@/lib/content';
 import { useBusinessSettings } from '@/lib/settings';
-import { buildCustomDesignRequestMessage, buildWhatsAppChatUrl } from '@/lib/whatsapp';
+import { buildCustomDesignRequestMessage, buildWhatsAppChatUrl, triggerOwnerNotificationDispatch } from '@/lib/whatsapp';
+import { buildBreadcrumbSchema, buildWebPageSchema, useSeo } from '@/lib/seo';
 import {
   GARMENT_SWATCHES,
   GarmentDesignStudio,
@@ -50,6 +51,26 @@ const STEPS = [
 ];
 
 export default function CustomizePage() {
+  useSeo({
+    title: 'Design Your Own Custom Devotional T-Shirt — SHREEJI',
+    description:
+      'Create bespoke Radha Krishna & Vrindavan devotional tees and hoodies. Pick fabric, upload artwork, place text or stickers live, and request a custom studio quote.',
+    keywords: 'custom devotional t-shirt India, design your own bhakti hoodie, SHREEJI custom apparel',
+    canonicalPath: '/customize',
+    jsonLd: [
+      buildBreadcrumbSchema(window.location.origin, [
+        { name: 'Home', path: '/' },
+        { name: 'Design Your Own', path: '/customize' },
+      ]),
+      buildWebPageSchema({
+        origin: window.location.origin,
+        canonicalPath: '/customize',
+        title: 'Design Your Own — SHREEJI',
+        description:
+          'Custom studio for devotional tees and hoodies with live interactive placement.',
+      }),
+    ],
+  });
   const { settings } = useBusinessSettings();
   const [bases, setBases] = useState<Product[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -168,6 +189,7 @@ export default function CustomizePage() {
         p_upload_rights_confirmed: uploadRightsConfirmed,
       });
       if (rpcError) throw rpcError;
+      triggerOwnerNotificationDispatch();
 
       setSubmitted({
         placement,

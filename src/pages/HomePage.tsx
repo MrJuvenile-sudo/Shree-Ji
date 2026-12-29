@@ -10,7 +10,8 @@ import { fetchCategories, fetchProducts, imageSrcSet, type Category, type Produc
 import { fetchPublishedVerses, fetchPublishedDivineNames, fetchActiveMedia, createMediaUrl, type Verse, type MediaSlot, type DivineName } from '@/lib/content';
 import { fetchHomepageContent, type HomepageContent } from '@/lib/homepageContent';
 import { fetchActiveCampaigns, campaignBannerUrl, campaignWindowLabel, isCampaignLive, resolveCampaignProducts, type Campaign } from '@/lib/campaigns';
-import { buildCatalogSchema, useSeo } from '@/lib/seo';
+import { buildBreadcrumbSchema, buildCatalogSchema, buildOrganizationAndWebsiteSchema, useSeo } from '@/lib/seo';
+import { triggerOwnerNotificationDispatch } from '@/lib/whatsapp';
 import { useBusinessSettings } from '@/lib/settings';
 import Reveal from '@/components/Reveal';
 
@@ -33,27 +34,37 @@ export default function HomePage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[] | null>(null);
 
-  const homeCatalogJsonLd = useMemo(
-    () =>
-      products && products.length > 0
-        ? buildCatalogSchema({
-            origin: window.location.origin,
-            canonicalPath: '/',
-            title: 'SHREEJI — Divine Craft, Timeless Grace',
-            description:
-              'Devotional fashion inspired by Radha Rani, Shri Krishna and Vrindavan. T-shirts, oversized fits, hoodies and bags — bhakti in every thread. Radhe Radhe.',
-            products,
-          })
-        : null,
-    [products]
-  );
+  const { settings } = useBusinessSettings();
+
+  const homeJsonLd = useMemo(() => {
+    const origin = window.location.origin;
+    const baseSchemas = [
+      ...buildOrganizationAndWebsiteSchema(origin, settings),
+      buildBreadcrumbSchema(origin, [{ name: 'Home', path: '/' }]),
+    ];
+    if (products && products.length > 0) {
+      baseSchemas.push(
+        buildCatalogSchema({
+          origin,
+          canonicalPath: '/',
+          title: 'SHREEJI — Divine Craft, Timeless Grace',
+          description:
+            'Devotional fashion inspired by Radha Rani, Shri Krishna and Vrindavan. T-shirts, oversized fits, hoodies and bags — bhakti in every thread. Radhe Radhe.',
+          products,
+        })
+      );
+    }
+    return baseSchemas;
+  }, [products, settings]);
 
   useSeo({
     title: 'SHREEJI — Divine Craft, Timeless Grace',
     description:
       'Devotional fashion inspired by Radha Rani, Shri Krishna and Vrindavan. T-shirts, oversized fits, hoodies and bags — bhakti in every thread. Radhe Radhe.',
+    keywords:
+      'SHREEJI, devotional fashion India, Radha Krishna t-shirts, Vrindavan apparel, oversized devotional tees, bhakti streetwear',
     canonicalPath: '/',
-    jsonLd: homeCatalogJsonLd,
+    jsonLd: homeJsonLd,
   });
   const [error, setError] = useState<string | null>(null);
   const [verses, setVerses] = useState<Record<'hero_verse' | 'story_verse' | 'vrindavan_verse', Verse | null> | null>(null);
@@ -67,7 +78,6 @@ export default function HomePage() {
   const [newsletterBusy, setNewsletterBusy] = useState(false);
   const [newsletterDone, setNewsletterDone] = useState(false);
   const [newsletterError, setNewsletterError] = useState<string | null>(null);
-  const { settings } = useBusinessSettings();
   const show = settings.section_visibility;
   const when = (flag: boolean | undefined, node: React.ReactNode) => (show && flag === false ? null : node);
   const contentReady = homeContent !== null;
@@ -198,6 +208,7 @@ export default function HomePage() {
       });
       if (rpcError) throw rpcError;
       setNewsletterDone(true);
+      triggerOwnerNotificationDispatch();
     } catch {
       setNewsletterError('Could not subscribe right now. Please try again in a moment.');
     } finally {

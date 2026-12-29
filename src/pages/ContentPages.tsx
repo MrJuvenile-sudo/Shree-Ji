@@ -1,7 +1,14 @@
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { IMAGES } from '@/data/images';
 import { useBusinessSettings } from '@/lib/settings';
+import {
+  buildBreadcrumbSchema,
+  buildOrganizationAndWebsiteSchema,
+  buildWebPageSchema,
+  useSeo,
+} from '@/lib/seo';
 
 export function AboutPage() {
   const { settings } = useBusinessSettings();
@@ -14,6 +21,32 @@ export function AboutPage() {
   const craftBody =
     settings.about_craft_body.trim() ||
     'Every garment is crafted from combed cotton with fade-resistant devotional prints and careful quality checks on every stitch.';
+
+  const aboutJsonLd = useMemo(() => {
+    const origin = window.location.origin;
+    return [
+      buildBreadcrumbSchema(origin, [
+        { name: 'Home', path: '/' },
+        { name: 'About SHREEJI', path: '/about' },
+      ]),
+      buildWebPageSchema({
+        origin,
+        canonicalPath: '/about',
+        title: 'About SHREEJI — Our Story & Devotional Craft',
+        description: craftBody,
+        pageType: 'AboutPage',
+      }),
+      ...buildOrganizationAndWebsiteSchema(origin, settings),
+    ];
+  }, [craftBody, settings]);
+
+  useSeo({
+    title: 'About SHREEJI — Our Story & Craftsmanship',
+    description: `${storyTitle} ${craftBody}`.slice(0, 160),
+    keywords: 'About SHREEJI, Vrindavan devotional clothing brand, combed cotton bhakti apparel India',
+    canonicalPath: '/about',
+    jsonLd: aboutJsonLd,
+  });
 
   return (
     <div className="animate-fade-in">
@@ -90,6 +123,32 @@ export function AboutPage() {
 
 export function ContactPage() {
   const { settings } = useBusinessSettings();
+
+  const contactJsonLd = useMemo(() => {
+    const origin = window.location.origin;
+    return [
+      buildBreadcrumbSchema(origin, [
+        { name: 'Home', path: '/' },
+        { name: 'Contact', path: '/contact' },
+      ]),
+      buildWebPageSchema({
+        origin,
+        canonicalPath: '/contact',
+        title: 'Contact SHREEJI — Customer Care & Support',
+        description: 'Reach SHREEJI via email, WhatsApp customer care, or our grievance officer.',
+        pageType: 'ContactPage',
+      }),
+      ...buildOrganizationAndWebsiteSchema(origin, settings),
+    ];
+  }, [settings]);
+
+  useSeo({
+    title: 'Contact SHREEJI — Customer Care & WhatsApp Support',
+    description: 'Reach SHREEJI customer support via email, phone, WhatsApp, or grievance redressal.',
+    keywords: 'Contact SHREEJI, SHREEJI customer care, devotional store support India',
+    canonicalPath: '/contact',
+    jsonLd: contactJsonLd,
+  });
   const details = [
     settings.support_email && {
       label: 'Email',

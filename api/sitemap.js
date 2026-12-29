@@ -39,22 +39,32 @@ function toIsoDate(raw) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
 }
 
+function resolveProductImageUrl(supabaseUrl, raw) {
+  const val = typeof raw === 'string' ? raw.trim() : '';
+  if (!val) return '';
+  if (/^https?:\/\//i.test(val)) return val;
+  if (val.startsWith('/')) return `${DEFAULT_SITE_URL}${val}`;
+  return `${supabaseUrl}/storage/v1/object/public/site-media/${val.replace(/^\/+/, '')}`;
+}
+
 export function buildSitemapXml({
   baseUrl = DEFAULT_SITE_URL,
+  supabaseUrl = DEFAULT_SUPABASE_URL,
   products = [],
   categories = [],
   collections = [],
 } = {}) {
   const origin = String(baseUrl || DEFAULT_SITE_URL).replace(/\/+$/, '');
+  const storageBase = String(supabaseUrl || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
   const seen = new Set();
   const entries = [];
 
-  const pushEntry = (path, changefreq, priority, lastmod = null) => {
+  const pushEntry = (path, changefreq, priority, lastmod = null, image = null) => {
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
     const loc = `${origin}${cleanPath}`;
     if (seen.has(loc)) return;
     seen.add(loc);
-    entries.push({ loc, changefreq, priority, lastmod });
+    entries.push({ loc, changefreq, priority, lastmod, image });
   };
 
   for (const r of STATIC_ROUTES) {
@@ -84,7 +94,14 @@ export function buildSitemapXml({
     const slug = typeof prod?.slug === 'string' ? prod.slug.trim() : '';
     if (!slug) continue;
     const lastmod = toIsoDate(prod.updated_at || prod.created_at);
-    pushEntry(`/products/${encodeURIComponent(slug)}`, 'weekly', '0.9', lastmod);
+    const imgLoc = resolveProductImageUrl(storageBase, prod.image_url);
+    const image = imgLoc
+      ? {
+          loc: imgLoc,
+          title: typeof prod?.name === 'string' && prod.name.trim() ? prod.name.trim() : slug,
+        }
+      : null;
+    pushEntry(`/products/${encodeURIComponent(slug)}`, 'weekly', '0.9', lastmod, image);
   }
 
   const urlNodes = entries
@@ -94,12 +111,15 @@ export function buildSitemapXml({
         e.lastmod ? `<lastmod>${escapeXml(e.lastmod)}</lastmod>` : '',
         `<changefreq>${escapeXml(e.changefreq)}</changefreq>`,
         `<priority>${escapeXml(e.priority)}</priority>`,
+        e.image
+          ? `<image:image><image:loc>${escapeXml(e.image.loc)}</image:loc><image:title>${escapeXml(e.image.title)}</image:title></image:image>`
+          : '',
       ].filter(Boolean);
       return `  <url>${parts.join('')}</url>`;
     })
     .join('\n');
 
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urlNodes}\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${urlNodes}\n</urlset>\n`;
 }
 
 async function fetchSupabaseJson(baseUrl, anonKey, path) {
@@ -144,13 +164,13 @@ export default async function handler(req, res) {
     fetchSupabaseJson(
       supabaseUrl,
       anonKey,
-      'products?is_published=eq.true&status=eq.active&select=slug,vrindavan_collection,updated_at,created_at&order=created_at.asc&limit=500'
+      'products?is_published=eq.true&status=eq.active&select=slug,name,image_url,vrindavan_collection,updated_at,created_at&order=created_at.asc&limit=500'
     ),
     fetchSupabaseJson(supabaseUrl, anonKey, 'categories?select=slug&order=sort_order.asc&limit=100'),
     fetchSupabaseJson(supabaseUrl, anonKey, 'collections?is_active=eq.true&select=slug&order=sort_order.asc&limit=100'),
   ]);
 
-  const xml = buildSitemapXml({ baseUrl: origin, products, categories, collections });
+  const xml = buildSitemapXml({ baseUrl: origin, supabaseUrl, products, categories, collections });
 
   res.statusCode = 200;
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');

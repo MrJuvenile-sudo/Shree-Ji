@@ -48,6 +48,9 @@ export type AdminProductRow = {
   quality_details?: string | null;
   reviews_enabled?: boolean;
   related_product_ids?: string[] | null;
+  seo_title?: string | null;
+  seo_description?: string | null;
+  seo_keywords?: string | null;
   product_variants: AdminVariantRow[] | null;
   product_collections: {
     collection_id: string;

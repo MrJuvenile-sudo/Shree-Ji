@@ -21,19 +21,58 @@ interface NotifySettings {
 }
 
 const STATUS_MESSAGES: Record<string, (p: Record<string, unknown>) => string> = {
-  new: (p) => `Namaste ${p.customer_name ?? ''}! Your SHREEJI order ${p.order_number} is received (${p.total ? '₹' + p.total : 'payment to follow'}). We will confirm shortly. Radhe Radhe!`,
-  payment_verification: (p) => `SHREEJI: Payment for order ${p.order_number} is being verified. We will confirm once it clears.`,
-  confirmed: (p) => `SHREEJI: Good news! Payment verified — order ${p.order_number} is CONFIRMED and will be prepared with care. Radhe Radhe!`,
-  printing: (p) => `SHREEJI: Your order ${p.order_number} is now being crafted in our workshop.`,
-  packed: (p) => `SHREEJI: Order ${p.order_number} is packed with love and ready for dispatch.`,
-  shipped: (p) => `SHREEJI: Order ${p.order_number} has shipped!${p.courier_name ? ` Courier: ${p.courier_name}.` : ''}${p.tracking_number ? ` Tracking: ${p.tracking_number}.` : ''}`,
-  out_for_delivery: (p) => `SHREEJI: Order ${p.order_number} is out for delivery today. Please keep ${p.total ? '₹' + p.total + ' ' : ''}ready if it is a COD order.`,
-  delivered: (p) => `SHREEJI: Order ${p.order_number} delivered! We hope it brings divine grace to your wardrobe. Jai Shri Radhe!`,
-  cancelled: (p) => `SHREEJI: Order ${p.order_number} has been cancelled.${p.note ? ` Reason: ${p.note}` : ''} Contact us if this is unexpected.`,
-  return_requested: (p) => `SHREEJI: Return request for order ${p.order_number} received. Our team will guide you through the next steps.`,
-  exchanged: (p) => `SHREEJI: Your exchange for order ${p.order_number} is processed.`,
-  refunded: (p) => `SHREEJI: Refund for order ${p.order_number} has been initiated. It should reflect in 5-7 working days.`,
+  pending: (p) =>
+    `Namaste ${p.customer_name ?? ''}! Your SHREEJI order #${p.order_number} is received (${p.total ? '₹' + p.total : 'payment to follow'}). We will confirm shortly. Radhe Radhe!`,
+  new: (p) =>
+    `Namaste ${p.customer_name ?? ''}! Your SHREEJI order #${p.order_number} is received (${p.total ? '₹' + p.total : 'payment to follow'}). We will confirm shortly. Radhe Radhe!`,
+  payment_verification: (p) =>
+    `SHREEJI: Payment reference${p.payment_reference ? ' (' + p.payment_reference + ')' : ''} for order #${p.order_number} is being verified. We will confirm once it clears.`,
+  pending_verification: (p) =>
+    `SHREEJI: Payment reference${p.payment_reference ? ' (' + p.payment_reference + ')' : ''} for order #${p.order_number} is being verified. We will confirm once it clears.`,
+  confirmed: (p) =>
+    `SHREEJI: Good news! Order #${p.order_number} is CONFIRMED and is being prepared with care. Radhe Radhe!`,
+  printing: (p) => `SHREEJI: Your order #${p.order_number} is now being crafted in our workshop.`,
+  packed: (p) => `SHREEJI: Order #${p.order_number} is packed with love and ready for dispatch.`,
+  shipped: (p) =>
+    `SHREEJI: Order #${p.order_number} has shipped!${p.courier_name ? ` Courier: ${p.courier_name}.` : ''}${p.tracking_number ? ` Tracking: ${p.tracking_number}.` : ''}`,
+  out_for_delivery: (p) =>
+    `SHREEJI: Order #${p.order_number} is out for delivery today. Please keep ${p.total ? '₹' + p.total + ' ' : ''}ready if it is a COD order.`,
+  delivered: (p) =>
+    `SHREEJI: Order #${p.order_number} delivered! We hope it brings divine grace to your wardrobe. Jai Shri Radhe!`,
+  cancelled: (p) =>
+    `SHREEJI: Order #${p.order_number} has been cancelled.${p.note ? ` Reason: ${p.note}` : ''} Contact us if this is unexpected.`,
+  rejected: (p) =>
+    `SHREEJI: Payment reference for order #${p.order_number} could not be verified.${p.note ? ` Note: ${p.note}` : ''} Please retry from My Orders or Track Order.`,
+  return_requested: (p) =>
+    `SHREEJI: Return request for order #${p.order_number} received. Our team will guide you through the next steps.`,
+  returned: (p) =>
+    `SHREEJI: Order #${p.order_number} marked as Returned.${p.note ? ` Note: ${p.note}` : ''}`,
+  exchanged: (p) => `SHREEJI: Your exchange for order #${p.order_number} is processed.`,
+  refund_due: (p) =>
+    `SHREEJI: Refund for order #${p.order_number} is queued by our team. You will be notified once completed.`,
+  refunded: (p) =>
+    `SHREEJI: Refund for order #${p.order_number} has been completed. It should reflect in 5-7 working days.`,
 };
+
+function composeOwnerOrderMessage(p: Record<string, unknown>, sender: string): string {
+  const status = String(p.status ?? 'update').replace(/_/g, ' ').toUpperCase();
+  const lines = [
+    `🛍️ *${sender} | ORDER ALERT (${status})*`,
+    `Order: #${String(p.order_number ?? '')}`,
+    p.customer_name ? `Customer: ${String(p.customer_name)}` : '',
+    p.customer_phone ? `Phone: +91 ${String(p.customer_phone).replace(/^91/, '')}` : '',
+    p.total ? `Amount: ₹${Number(p.total).toLocaleString('en-IN')}` : '',
+    p.payment_method ? `Method: ${String(p.payment_method).toUpperCase()}` : '',
+    p.payment_reference ? `UTR: ${String(p.payment_reference)}` : '',
+    p.city ? `Location: ${String(p.city)}${p.pincode ? ` - ${String(p.pincode)}` : ''}` : '',
+    p.items_summary ? `Items: ${String(p.items_summary)}` : '',
+    p.courier_name || p.tracking_number
+      ? `Shipment: ${String(p.courier_name ?? '')} ${String(p.tracking_number ?? '')}`.trim()
+      : '',
+    p.note ? `Note: ${String(p.note)}` : '',
+  ].filter(Boolean);
+  return lines.join('\n');
+}
 
 function composeMessage(kind: string, payload: Record<string, unknown>, sender: string): string | null {
   if (kind === 'stock_alert') {
@@ -50,24 +89,34 @@ function composeMessage(kind: string, payload: Record<string, unknown>, sender: 
 
   if (kind === 'website_event') {
     const status = String(payload.status ?? '');
-    if (status === 'design_request') {
+    if (status === 'design_request' || status === 'custom_order') {
+      const name = String(payload.customer_name ?? '').trim();
       const contact = String(payload.phone || payload.email || 'Customer');
       const note = String(payload.note ?? '');
       const msg = String(payload.message ?? '');
-      return `✨ *New Custom Design Request (${sender})*\nContact: ${contact}\nSpecs: ${note}${msg ? `\nMessage: ${msg}` : ''}`;
+      return `✨ *New Custom Design ${status === 'custom_order' ? `Order ${String(payload.order_number ?? '')}` : 'Request'} (${sender})*\n${name ? `Customer: ${name}\n` : ''}Contact: ${contact}\nSpecs: ${note}${msg ? `\nMessage: ${msg}` : ''}`;
     }
     if (status === 'newsletter_signup') {
       const email = String(payload.email ?? payload.note ?? '');
       const waOptIn = payload.whatsapp_opt_in === true;
       return `🔔 *New Website Subscriber (${sender})*\nEmail: ${email}${waOptIn ? '\nWhatsApp Updates: Opted In' : ''}`;
     }
+    if (status === 'review_submitted') {
+      return `⭐ *New Product Review (${sender})*\nProduct: ${String(payload.product_name ?? 'Product')}\nRating: ${String(payload.rating ?? '5')}/5\nReview: ${String(payload.note ?? '')}`;
+    }
+    if (status === 'customer_signup') {
+      return `👤 *New Customer Account (${sender})*\nName: ${String(payload.customer_name ?? 'Member')}\nInfo: ${String(payload.note ?? '')}`;
+    }
     return `🔔 *Website Update (${sender})*: ${String(payload.note ?? status)}`;
   }
 
   const status = String(payload.status ?? '');
   const builder = STATUS_MESSAGES[status];
-  if (!builder) return null;
-  return builder(payload);
+  if (builder) return builder(payload);
+  if (payload.order_number) {
+    return `SHREEJI: Order #${String(payload.order_number)} status updated to ${status.replace(/_/g, ' ')}.`;
+  }
+  return null;
 }
 
 function normalizePhone(raw: unknown): string {
@@ -96,18 +145,33 @@ async function sendSms(phone: string, message: string): Promise<void> {
 async function sendWhatsApp(phone: string, message: string): Promise<void> {
   const token = Deno.env.get('WHATSAPP_API_TOKEN');
   const phoneId = Deno.env.get('WHATSAPP_PHONE_NUMBER_ID');
-  if (!token || !phoneId) throw new Error('WhatsApp API not configured');
-  const res = await fetch(`https://graph.facebook.com/v20.0/${phoneId}/messages`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({
-      messaging_product: 'whatsapp',
-      to: phone,
-      type: 'text',
-      text: { body: message },
-    }),
-  });
-  if (!res.ok) throw new Error(`WhatsApp API responded ${res.status}`);
+  if (token && phoneId) {
+    const res = await fetch(`https://graph.facebook.com/v20.0/${phoneId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to: phone,
+        type: 'text',
+        text: { body: message },
+      }),
+    });
+    if (!res.ok) throw new Error(`WhatsApp Cloud API responded ${res.status}`);
+    return;
+  }
+
+  const webhookUrl = Deno.env.get('WHATSAPP_WEBHOOK_URL');
+  if (webhookUrl) {
+    const res = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: phone, phone, message }),
+    });
+    if (!res.ok) throw new Error(`WhatsApp Webhook responded ${res.status}`);
+    return;
+  }
+
+  throw new Error('WhatsApp API secrets not configured (WHATSAPP_API_TOKEN + WHATSAPP_PHONE_NUMBER_ID or WHATSAPP_WEBHOOK_URL)');
 }
 
 async function fetchRow(url: string, key: string, table: string, search: Record<string, string>) {
@@ -152,23 +216,24 @@ Deno.serve(async (req) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
-    // notifications settings (single row keyed 'notifications') + fallback website WhatsApp number
-    const [settingsRows, paymentRows] = await Promise.all([
+    const [settingsRows, businessRows] = await Promise.all([
       fetchRow(supabaseUrl, serviceKey, 'site_settings', {
         key: 'eq.notifications',
         select: 'value',
       }),
-      fetchRow(supabaseUrl, serviceKey, 'payment_settings', {
+      fetchRow(supabaseUrl, serviceKey, 'business_settings', {
         select: 'whatsapp_number',
         limit: '1',
       }).catch(() => []),
     ]);
     const settings: NotifySettings = settingsRows?.[0]?.value ?? {};
-    const websiteWhatsapp = normalizePhone(paymentRows?.[0]?.whatsapp_number);
+    const websiteWhatsapp = normalizePhone(businessRows?.[0]?.whatsapp_number);
     const ownerNumber = normalizePhone(settings.owner_whatsapp_number) || websiteWhatsapp;
-    const whatsappCloudReady = Boolean(Deno.env.get('WHATSAPP_API_TOKEN') && Deno.env.get('WHATSAPP_PHONE_NUMBER_ID'));
+    const whatsappCloudReady = Boolean(
+      (Deno.env.get('WHATSAPP_API_TOKEN') && Deno.env.get('WHATSAPP_PHONE_NUMBER_ID')) ||
+        Deno.env.get('WHATSAPP_WEBHOOK_URL')
+    );
 
-    // claim up to 25 undelivered rows, oldest first, skip over-retried ones
     const rows: OutboxRow[] = await fetchRow(supabaseUrl, serviceKey, 'notification_outbox', {
       dispatched_at: 'is.null',
       dispatch_attempts: 'lt.8',
@@ -192,7 +257,10 @@ Deno.serve(async (req) => {
       );
     }
 
-    const sender = typeof settings.sender_name === 'string' && settings.sender_name.trim() ? settings.sender_name.trim() : 'SHREEJI';
+    const sender =
+      typeof settings.sender_name === 'string' && settings.sender_name.trim()
+        ? settings.sender_name.trim()
+        : 'SHREEJI';
     let sent = 0;
     const errors: string[] = [];
 
@@ -219,14 +287,17 @@ Deno.serve(async (req) => {
         if (settings.owner_whatsapp_enabled !== false && ownerNumber.length >= 10) {
           const ownerMsg = isOwnerOnlyAlert
             ? message
-            : `[Owner Alert] ${message}${row.payload?.customer_phone ? ` (${row.payload.customer_phone})` : ''}`;
+            : composeOwnerOrderMessage(row.payload ?? {}, sender);
           jobs.push(sendWhatsApp(ownerNumber, ownerMsg));
         }
 
         if (jobs.length === 0) {
           await patchRow(supabaseUrl, serviceKey, 'notification_outbox', row.id, {
             dispatched_at: new Date().toISOString(),
-            last_error: ownerNumber.length < 10 ? 'owner whatsapp number not configured' : 'all channels disabled in settings',
+            last_error:
+              ownerNumber.length < 10
+                ? 'owner whatsapp number not configured'
+                : 'all channels disabled in settings',
           });
           continue;
         }
@@ -234,13 +305,18 @@ Deno.serve(async (req) => {
         const settled = await Promise.allSettled(jobs);
         const rejected = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
         if (rejected.length === settled.length) {
-          throw new Error(rejected[0]?.reason instanceof Error ? rejected[0].reason.message : 'All notification channels failed');
+          throw new Error(
+            rejected[0]?.reason instanceof Error ? rejected[0].reason.message : 'All notification channels failed'
+          );
         }
 
         await patchRow(supabaseUrl, serviceKey, 'notification_outbox', row.id, {
           dispatched_at: new Date().toISOString(),
           dispatch_attempts: (row.dispatch_attempts ?? 0) + 1,
-          last_error: rejected.length > 0 ? rejected.map((r) => (r.reason instanceof Error ? r.reason.message : 'failed')).join('; ') : null,
+          last_error:
+            rejected.length > 0
+              ? rejected.map((r) => (r.reason instanceof Error ? r.reason.message : 'failed')).join('; ')
+              : null,
         });
         sent += 1;
       } catch (sendErr) {

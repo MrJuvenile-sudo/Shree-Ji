@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { friendlyError, type AdminCategoryRow } from '@/lib/adminShared';
+import { generateProductImageAlt, generateProductSeo } from '@/lib/seoOptimizer';
 
 export const BULK_SIZES = ['S', 'M', 'L', 'XL'] as const;
 
@@ -306,6 +307,39 @@ export async function createSingleBulkRow(row: BulkProductRow): Promise<{ ok: bo
     stock: Math.max(0, Math.min(10000, Math.round(Number(row.stock[sz])))),
   }));
 
+  const seo = generateProductSeo({
+    name: row.name.trim(),
+    audience: row.audience,
+    colours,
+    fabric: row.fabric.trim(),
+    gsm: row.gsm.trim(),
+    fit: row.fit.trim(),
+    printMethod: row.printMethod.trim(),
+    themeLine: row.themeLine.trim(),
+    description: row.description.trim(),
+    price,
+    mrp,
+    vrindavan: row.vrindavan,
+    imageCount: row.images.length,
+  });
+
+  const enrichedImages = row.images.slice(0, 8).map((img, idx) => ({
+    ...img,
+    alt_text:
+      img.alt_text && img.alt_text !== row.name.trim()
+        ? img.alt_text
+        : generateProductImageAlt(
+            {
+              name: row.name.trim(),
+              colours,
+              fabric: row.fabric.trim(),
+              gsm: row.gsm.trim(),
+              fit: row.fit.trim(),
+            },
+            idx
+          ),
+  }));
+
   const { data, error } = await supabase.rpc('admin_create_product', {
     p_name: row.name.trim(),
     p_category_id: row.categoryId,
@@ -316,7 +350,7 @@ export async function createSingleBulkRow(row: BulkProductRow): Promise<{ ok: bo
     p_description: row.description.trim() || null,
     p_vrindavan: row.vrindavan,
     p_sizes: sizes,
-    p_images: row.images.slice(0, 8),
+    p_images: enrichedImages,
     p_colours: colours,
     p_audience: row.audience,
     p_design_story: '',
@@ -336,6 +370,13 @@ export async function createSingleBulkRow(row: BulkProductRow): Promise<{ ok: bo
   if (error || !data) {
     return { ok: false, error: friendlyError(error) };
   }
+
+  await supabase.rpc('admin_set_product_seo', {
+    p_product_id: data,
+    p_seo_title: seo.seoTitle,
+    p_seo_description: seo.seoDescription,
+    p_seo_keywords: seo.seoKeywords,
+  });
 
   if (row.publish) {
     const pubRes = await supabase.rpc('admin_set_product_published', {

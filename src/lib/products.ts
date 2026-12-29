@@ -45,6 +45,9 @@ export interface Product {
   quality_details?: string | null;
   reviews_enabled?: boolean;
   related_product_ids?: string[] | null;
+  seo_title?: string | null;
+  seo_description?: string | null;
+  seo_keywords?: string | null;
   image_url: string;
   hover_image_url: string;
   is_demo: boolean;

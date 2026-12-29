@@ -1,5 +1,6 @@
 import { normalizeIndianPhoneDigits, type BusinessSettings } from '@/lib/settings';
 import type { Order } from '@/lib/orderLookup';
+import { supabase } from '@/lib/supabase';
 
 const DEFAULT_HEADER = '*॥ श्री राधारमणो विजयते ॥*';
 
@@ -284,4 +285,17 @@ export function buildGeneralWhatsAppMessage(
 ): string {
   const header = settings?.whatsapp_message_header?.trim() || DEFAULT_HEADER;
   return `${header}\n*SHREEJI Support*\n\nNamaste! I would like help with SHREEJI apparel.`;
+}
+
+/**
+ * Triggers the Supabase `notify-dispatch` Edge Function immediately (non-blocking)
+ * so queued Owner WhatsApp alerts & customer notifications dispatch right away
+ * without waiting for the 5-minute background scheduler.
+ */
+export function triggerOwnerNotificationDispatch(): void {
+  try {
+    void supabase.functions.invoke('notify-dispatch', { method: 'POST' }).catch(() => undefined);
+  } catch {
+    // non-blocking
+  }
 }

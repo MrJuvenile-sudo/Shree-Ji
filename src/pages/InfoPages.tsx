@@ -1,7 +1,14 @@
+import { useMemo, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { useBusinessSettings } from '@/lib/settings';
-import type { ReactNode } from 'react';
+import {
+  buildBreadcrumbSchema,
+  buildFaqSchema,
+  buildWebPageSchema,
+  useSeo,
+  type JsonLdNode,
+} from '@/lib/seo';
 
 /* Shared shell for all static information pages. Content is code-managed:
    wording is owner-approved and identical for every visitor, never database-drafted. */
@@ -9,11 +16,39 @@ import type { ReactNode } from 'react';
 interface StaticInfoPageProps {
   title: string;
   intro: string;
+  seoKeywords?: string;
+  extraJsonLd?: JsonLdNode[];
   children: ReactNode;
 }
 
-function PageShell({ title, intro, children }: StaticInfoPageProps) {
+function PageShell({ title, intro, seoKeywords, extraJsonLd, children }: StaticInfoPageProps) {
   const location = useLocation();
+  const path = location.pathname;
+
+  const pageJsonLd = useMemo(() => {
+    const origin = window.location.origin;
+    return [
+      buildBreadcrumbSchema(origin, [
+        { name: 'Home', path: '/' },
+        { name: title, path },
+      ]),
+      buildWebPageSchema({
+        origin,
+        canonicalPath: path,
+        title: `${title} — SHREEJI`,
+        description: intro,
+      }),
+      ...(extraJsonLd ?? []),
+    ];
+  }, [title, intro, path, extraJsonLd]);
+
+  useSeo({
+    title: `${title} — SHREEJI`,
+    description: intro,
+    keywords: seoKeywords,
+    canonicalPath: path,
+    jsonLd: pageJsonLd,
+  });
   return (
     <div className="animate-fade-in">
       <div className="bg-indigo-800">
@@ -274,10 +309,22 @@ export function ShippingPage() {
     ? `Cash on Delivery is enabled${settings.cod_fee > 0 ? ` with a ₹${settings.cod_fee.toLocaleString('en-IN')} COD fee` : ''}${settings.cod_min_total != null ? ` for orders ₹${settings.cod_min_total.toLocaleString('en-IN')}+` : ''}${settings.cod_max_total != null ? ` up to ₹${settings.cod_max_total.toLocaleString('en-IN')}` : ''}.`
     : 'Cash on Delivery is currently disabled.';
 
+  const shippingFaqs = useMemo(
+    () => [
+      buildFaqSchema([
+        { question: 'What are SHREEJI shipping charges?', answer: freeLabel },
+        { question: 'Is Cash on Delivery available?', answer: codRules },
+      ]),
+    ],
+    [freeLabel, codRules]
+  );
+
   return (
     <PageShell
       title="Shipping"
       intro="Where we deliver, shipping charges, and how your order travels after confirmation."
+      seoKeywords="SHREEJI shipping charges, free shipping India, Cash on Delivery rules"
+      extraJsonLd={shippingFaqs}
     >
       <PageSectionWrapper>
         <section aria-label="Order flow">
@@ -322,10 +369,29 @@ export function ShippingPage() {
 }
 
 export function ReturnsPolicyPage() {
+  const returnsFaqs = useMemo(
+    () => [
+      buildFaqSchema([
+        {
+          question: 'When can I return a SHREEJI order?',
+          answer:
+            'Reach out within 7 days of delivery with photos if an item arrives damaged, defective, or incorrect, unworn and unwashed with tags intact.',
+        },
+        {
+          question: 'Are exchanges supported?',
+          answer:
+            'For manufacturing defects we exchange or remake the piece with return shipping covered by SHREEJI.',
+        },
+      ]),
+    ],
+    []
+  );
   return (
     <PageShell
       title="Return Policy"
       intro="Straightforward returns, honest conditions, and what to do when something is not right."
+      seoKeywords="SHREEJI return policy, 7-day devotional clothing exchange"
+      extraJsonLd={returnsFaqs}
     >
       <PageSectionWrapper>
         <section aria-label="When you can return">

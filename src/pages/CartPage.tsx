@@ -5,8 +5,15 @@ import { useStore } from '@/lib/store-context';
 import { evaluateShippingAndPincode, FREE_SHIPPING_PROGRESS } from '@/lib/cart';
 import { useBusinessSettings } from '@/lib/settings';
 import { productImageUrl } from '@/lib/products';
+import { useSeo } from '@/lib/seo';
 
 export default function CartPage() {
+  useSeo({
+    title: 'Shopping Bag — SHREEJI',
+    description: 'Review your SHREEJI shopping bag and check delivery shipping by pincode.',
+    canonicalPath: '/cart',
+    noindex: true,
+  });
   const { cart, updateQuantity, removeFromCart, totals, count, clearCart } = useStore();
   const { settings } = useBusinessSettings();
   const [pinCheck, setPinCheck] = useState('');

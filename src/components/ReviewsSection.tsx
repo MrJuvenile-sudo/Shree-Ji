@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { CheckCircle2, ImagePlus, MessageSquare, ShieldCheck, Star, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
+import { triggerOwnerNotificationDispatch } from '@/lib/whatsapp';
 import {
   fetchEligibleReviewItems,
   fetchProductReviews,
@@ -121,6 +122,7 @@ export function ReviewsSection({
         body: body.trim(),
         photoPaths,
       });
+      triggerOwnerNotificationDispatch();
       setFormMsg({
         type: 'ok',
         text: 'Thank you! Your verified review has been saved and will appear after moderation.',

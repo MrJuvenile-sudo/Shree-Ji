@@ -9,10 +9,17 @@ import { supabase } from '@/lib/supabase';
 import { fetchUserAddresses, type SavedAddress } from '@/lib/addresses';
 import { signInWithGoogleUniversal } from '@/lib/capacitor';
 import { fetchProducts, type Product } from '@/lib/products';
+import { useSeo } from '@/lib/seo';
 import { DbProductCard, ProductGridSkeleton, CarouselSkeleton } from '@/components/CatalogUI';
 import QuickViewModal from '@/components/QuickViewModalDb';
 
 export function WishlistPage() {
+  useSeo({
+    title: 'My Wishlist — SHREEJI',
+    description: 'Saved devotional pieces in your SHREEJI wishlist.',
+    canonicalPath: '/wishlist',
+    noindex: true,
+  });
   const { wishlist } = useStore();
   const [products, setProducts] = useState<Product[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -148,6 +155,12 @@ const STATUS_LABELS: Record<string, string> = {
 const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
 export function AccountPage() {
+  useSeo({
+    title: 'My Account — SHREEJI',
+    description: 'Manage your SHREEJI account, saved delivery addresses, orders, and GST invoices.',
+    canonicalPath: '/account',
+    noindex: true,
+  });
   const { user, loading: authLoading, isPasswordRecovery, clearPasswordRecovery, signOut } = useAuth();
   const { count, wishlist } = useStore();
   const navigate = useNavigate();
@@ -158,8 +171,6 @@ export function AccountPage() {
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [adminRole, setAdminRole] = useState<string | null>(null);
   const [profilePhone, setProfilePhone] = useState('');
-  const [phoneSaving, setPhoneSaving] = useState(false);
-  const [phoneMsg, setPhoneMsg] = useState<string | null>(null);
   const [savedDraftAddress] = useState<SavedDraftAddress | null>(() => loadSavedAddress());
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
@@ -176,9 +187,30 @@ export function AccountPage() {
     }
   }, [user, isPasswordRecovery, safeNext, navigate]);
 
+  const userId = user?.id ?? null;
+  const userMetaPhone =
+    typeof user?.user_metadata?.phone === 'string' ? user.user_metadata.phone.trim() : '';
+  const draftPhoneSnapshot = savedDraftAddress?.phone?.trim() ?? '';
+
   useEffect(() => {
-    if (!user) return;
+    setAdminRole(null);
+    if (!userId) return;
     let cancelled = false;
+    const ADMIN_ROLES = new Set(['owner', 'super_admin', 'manager', 'admin']);
+
+    const checkAdminAccess = () => {
+      Promise.resolve(supabase.rpc('admin_get_my_access'))
+        .then((res) => {
+          if (cancelled) return;
+          const rows = Array.isArray(res.data) ? res.data : [];
+          const r = (rows[0] as { role?: string } | undefined)?.role?.trim().toLowerCase() ?? '';
+          setAdminRole(!res.error && ADMIN_ROLES.has(r) ? r : null);
+        })
+        .catch(() => {
+          if (!cancelled) setAdminRole(null);
+        });
+    };
+
     const fetchRecentOrders = async () => {
       const { data, error } = await supabase
         .from('orders')
@@ -192,43 +224,32 @@ export function AccountPage() {
       }
     };
     void fetchRecentOrders();
-    fetchUserAddresses(user.id)
-      .then((list) => {
-        if (!cancelled) setSavedAddresses(list);
-      })
-      .catch(() => {
-        // ignore if offline
-      });
-    Promise.resolve(supabase.from('profiles').select('phone').eq('id', user.id).maybeSingle())
-      .then((res) => {
-        if (cancelled) return;
-        const p = (res.data as { phone?: string } | null)?.phone?.trim() ?? '';
-        const metaPhone = typeof user.user_metadata?.phone === 'string' ? user.user_metadata.phone.trim() : '';
-        setProfilePhone(p || metaPhone);
-      })
-      .catch(() => {
-        // ignore
-      });
-    Promise.resolve(supabase.rpc('admin_get_my_access'))
-      .then((res) => {
-        if (cancelled) return;
-        const rows = Array.isArray(res.data) ? res.data : [];
-        const r = (rows[0] as { role?: string } | undefined)?.role;
-        if (!res.error && r && ['owner', 'super_admin', 'manager', 'admin', 'order_staff', 'staff'].includes(r)) {
-          setAdminRole(r);
-        } else {
-          setAdminRole(null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setAdminRole(null);
-      });
+    checkAdminAccess();
+
+    Promise.all([
+      fetchUserAddresses(userId).catch(() => [] as SavedAddress[]),
+      Promise.resolve(supabase.from('profiles').select('phone').eq('id', userId).maybeSingle()).catch(() => ({ data: null })),
+    ]).then(([addrList, profileRes]) => {
+      if (cancelled) return;
+      setSavedAddresses(addrList);
+      const dbPhone = ((profileRes.data as { phone?: string } | null)?.phone ?? '').trim();
+      const addrPhone = addrList.find((a) => a.is_default)?.phone ?? addrList[0]?.phone ?? '';
+      const resolvedPhone = (dbPhone || userMetaPhone || addrPhone || draftPhoneSnapshot)
+        .replace(/[^0-9]/g, '')
+        .slice(-10);
+      setProfilePhone(resolvedPhone);
+      if (!dbPhone && /^[6-9][0-9]{9}$/.test(resolvedPhone)) {
+        void Promise.resolve(
+          supabase.from('profiles').update({ phone: resolvedPhone }).eq('id', userId)
+        ).catch(() => undefined);
+      }
+    });
 
     const channel = supabase
-      .channel(`account-orders-${user.id}`)
+      .channel(`account-orders-${userId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'orders', filter: `user_id=eq.${user.id}` },
+        { event: '*', schema: 'public', table: 'orders', filter: `user_id=eq.${userId}` },
         () => {
           void fetchRecentOrders();
         }
@@ -238,27 +259,14 @@ export function AccountPage() {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         void fetchRecentOrders();
-        fetchUserAddresses(user.id)
+        fetchUserAddresses(userId)
           .then((list) => {
             if (!cancelled) setSavedAddresses(list);
           })
           .catch(() => {
             // ignore
           });
-    Promise.resolve(supabase.rpc('admin_get_my_access'))
-      .then((res) => {
-        if (cancelled) return;
-        const rows = Array.isArray(res.data) ? res.data : [];
-        const r = (rows[0] as { role?: string } | undefined)?.role;
-        if (!res.error && r && ['owner', 'super_admin', 'manager', 'admin', 'order_staff', 'staff'].includes(r)) {
-          setAdminRole(r);
-        } else {
-          setAdminRole(null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setAdminRole(null);
-      });
+        checkAdminAccess();
       }
     };
     window.addEventListener('focus', onVisible);
@@ -269,7 +277,7 @@ export function AccountPage() {
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [user]);
+  }, [userId, userMetaPhone, draftPhoneSnapshot]);
 
   if (authLoading) {
     return (
@@ -425,66 +433,6 @@ export function AccountPage() {
       </div>
 
       <div className="container-site max-w-5xl space-y-10 py-8 sm:py-12">
-        {/* Saved Mobile Number Bar */}
-        <section aria-label="Registered mobile number" className="border border-gold-400/35 bg-ivory-100 p-4 sm:p-5">
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const clean = profilePhone.replace(/[^0-9]/g, '');
-              if (!/^[6-9][0-9]{9}$/.test(clean)) {
-                setPhoneMsg('Enter a valid 10-digit Indian mobile number.');
-                return;
-              }
-              setPhoneSaving(true);
-              setPhoneMsg(null);
-              const { error: upErr } = await supabase
-                .from('profiles')
-                .update({ phone: clean })
-                .eq('id', user.id);
-              setPhoneSaving(false);
-              setPhoneMsg(upErr ? 'Could not save mobile number. Please retry.' : 'Mobile number saved for WhatsApp & order updates.');
-              if (!upErr) setProfilePhone(clean);
-            }}
-            className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
-          >
-            <div className="min-w-0 flex-1">
-              <label htmlFor="account-mobile-input" className="block text-xs font-semibold uppercase tracking-wider text-indigo-800">
-                Registered Mobile Number (Order &amp; WhatsApp Updates)
-              </label>
-              <div className="mt-1.5 flex max-w-sm items-center overflow-hidden border border-indigo-700/25 bg-white">
-                <span className="border-r border-indigo-700/15 bg-cream-200/60 px-2.5 py-2 text-xs font-semibold text-indigo-700">
-                  +91
-                </span>
-                <input
-                  id="account-mobile-input"
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={10}
-                  value={profilePhone}
-                  onChange={(e) => {
-                    setProfilePhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 10));
-                    setPhoneMsg(null);
-                  }}
-                  placeholder="10-digit mobile number"
-                  className="min-h-[38px] w-full bg-white px-3 text-sm text-indigo-900 focus:outline-none"
-                />
-              </div>
-              {phoneMsg && (
-                <p className={`mt-1.5 text-xs ${phoneMsg.includes('saved') ? 'text-emerald-700 font-medium' : 'text-rust-600'}`} role="status">
-                  {phoneMsg}
-                </p>
-              )}
-            </div>
-            <button
-              type="submit"
-              disabled={phoneSaving}
-              className="btn-outline min-h-[40px] shrink-0 px-5 text-xs font-semibold"
-            >
-              {phoneSaving ? 'Saving…' : profilePhone ? 'Update Mobile No.' : 'Save Mobile No.'}
-            </button>
-          </form>
-        </section>
-
         {/* Amazon / Flipkart Style Account Hub Grid */}
         <section aria-label="Account shortcuts">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -1379,6 +1327,11 @@ export function AuthForm({ context = 'store' }: { context?: 'store' | 'admin' } 
 }
 
 export function NotFoundPage() {
+  useSeo({
+    title: 'Page Not Found (404) — SHREEJI',
+    description: 'This page could not be found on SHREEJI.',
+    noindex: true,
+  });
   const [suggestions, setSuggestions] = useState<Product[] | null>(null);
 
   useEffect(() => {

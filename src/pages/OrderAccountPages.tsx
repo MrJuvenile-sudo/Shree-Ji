@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
+import { useSeo } from '@/lib/seo';
 import { useBusinessSettings } from '@/lib/settings';
 import { productImageUrl } from '@/lib/products';
 import {
@@ -374,6 +375,12 @@ interface HistoryRow {
 }
 
 export function OrderHistoryPage() {
+  useSeo({
+    title: 'My Orders — SHREEJI',
+    description: 'View your SHREEJI orders, live dispatch progress, and GST invoices.',
+    canonicalPath: '/account/orders',
+    noindex: true,
+  });
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [orders, setOrders] = useState<HistoryRow[] | null>(null);
@@ -742,6 +749,11 @@ export function OrderHistoryPage() {
 /* ------------------------------------------------------------------ */
 
 export function OrderDetailPage() {
+  useSeo({
+    title: 'Order Details — SHREEJI',
+    description: 'Track order items, shipment timeline, and invoice for your SHREEJI order.',
+    noindex: true,
+  });
   const { orderId } = useParams<{ orderId: string }>();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
@@ -1075,6 +1087,11 @@ function InvoiceItemRow({ item }: { item: OrderItem }) {
 }
 
 export function InvoicePage() {
+  useSeo({
+    title: 'Tax Invoice — SHREEJI',
+    description: 'Printable GST invoice for your SHREEJI order.',
+    noindex: true,
+  });
   const { orderId } = useParams<{ orderId: string }>();
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();

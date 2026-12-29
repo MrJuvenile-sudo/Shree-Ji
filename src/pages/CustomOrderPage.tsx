@@ -6,6 +6,7 @@ import { UpiQrCard } from '@/components/UpiQr';
 import { buildUpiAppLink } from '@/lib/upi';
 import { isValidUpiVpa, useBusinessSettings } from '@/lib/settings';
 import { buildWhatsAppChatUrl } from '@/lib/whatsapp';
+import { useSeo } from '@/lib/seo';
 import {
   CUSTOM_STATUS_LABELS,
   createCustomArtworkUrl,
@@ -18,6 +19,12 @@ import {
 const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
 export default function CustomOrderPage() {
+  useSeo({
+    title: 'Custom Order — SHREEJI',
+    description: 'View quote, artwork preview, and payment status for your custom SHREEJI order.',
+    canonicalPath: '/custom-order',
+    noindex: true,
+  });
   const [params] = useSearchParams();
   const token = params.get('order') ?? '';
   const [order, setOrder] = useState<CustomOrder | null>(null);

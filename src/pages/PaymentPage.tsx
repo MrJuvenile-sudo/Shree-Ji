@@ -36,6 +36,7 @@ import {
   buildOrderWhatsAppMessage,
   buildUpiReferenceSharedMessage,
   buildWhatsAppChatUrl,
+  triggerOwnerNotificationDispatch,
 } from '@/lib/whatsapp';
 import { createMediaUrl } from '@/lib/content';
 import { UpiQrCard } from '@/components/UpiQr';
@@ -240,6 +241,7 @@ function UpiPaySection({
       } catch {
         // ignore
       }
+      triggerOwnerNotificationDispatch();
       onSubmitted();
     }
   };
@@ -641,7 +643,11 @@ export function PaymentPage() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
-  useSeo({ title: 'UPI Payment — SHREEJI', description: 'Complete payment for your SHREEJI order.' });
+  useSeo({
+    title: 'UPI Payment — SHREEJI',
+    description: 'Complete payment for your SHREEJI order.',
+    noindex: true,
+  });
 
   const load = useCallback(async () => {
     const outcome = await lookupOrderResult(token);

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, Minus, Plus, Printer, Search, ShoppingBag, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { formatMoney, friendlyError } from '@/lib/adminShared';
+import { triggerOwnerNotificationDispatch } from '@/lib/whatsapp';
 import type { AdminOrderRow } from '@/components/AdminOrdersAndSettings';
 
 interface PosVariant {
@@ -142,6 +143,7 @@ export function AdminPosPanel({
       return;
     }
     const res = data as { order_id: string; order_number: string; total: number };
+    triggerOwnerNotificationDispatch();
     setCompletedOrder(res);
     setLines([]);
     setDiscount('');

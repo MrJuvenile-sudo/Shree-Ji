@@ -23,6 +23,12 @@ import { supabase } from '@/lib/supabase';
 import { createMediaUrl } from '@/lib/content';
 import { fetchAdminProductImages, uploadProductImage } from '@/lib/products';
 import {
+  buildSlugPreview,
+  evaluateProductSeoAudit,
+  generateProductImageAlt,
+  generateProductSeo,
+} from '@/lib/seoOptimizer';
+import {
   friendlyError,
   formatMoney,
   type AdminCollectionRow,
@@ -115,6 +121,10 @@ interface WizardState {
   relatedIds: string[];
   reviewsEnabled: boolean;
   isPublished: boolean;
+  seoTitle: string;
+  seoDescription: string;
+  seoKeywords: string;
+  seoAuto: boolean;
 }
 
 const EMPTY_WIZARD_STATE: WizardState = {
@@ -154,6 +164,10 @@ const EMPTY_WIZARD_STATE: WizardState = {
   relatedIds: [],
   reviewsEnabled: true,
   isPublished: true,
+  seoTitle: '',
+  seoDescription: '',
+  seoKeywords: '',
+  seoAuto: true,
 };
 
 const STEPS = [
@@ -215,6 +229,10 @@ function buildStateFromProduct(product: AdminProductRow): WizardState {
     relatedIds: product.related_product_ids ?? [],
     reviewsEnabled: product.reviews_enabled ?? true,
     isPublished: product.is_published,
+    seoTitle: product.seo_title ?? '',
+    seoDescription: product.seo_description ?? '',
+    seoKeywords: product.seo_keywords ?? '',
+    seoAuto: !product.seo_title && !product.seo_description,
   };
 }
 
@@ -336,17 +354,30 @@ function ProductWizardBody({
     }
     setImageBusy(true);
     setError(null);
-    let nextImages = [...draft.pendingImages];
+    const resultImages: { storage_path: string; alt_text: string }[] = [...draft.pendingImages];
     for (const file of incoming) {
       try {
         const result = await uploadProductImage(file, draft.name || product?.name || 'product');
-        nextImages = [...nextImages, { storage_path: result.path, alt_text: result.alt }];
+        const nextIdx = resultImages.length;
+        const catObj = categories.find((c) => c.id === draft.categoryId);
+        const autoAlt = generateProductImageAlt(
+          {
+            name: draft.name || product?.name || 'SHREEJI Piece',
+            categoryLabel: catObj?.label,
+            colours: draft.colours,
+            fabric: draft.fabric,
+            gsm: draft.gsm,
+            fit: draft.fit,
+          },
+          nextIdx
+        );
+        resultImages.push({ storage_path: result.path, alt_text: autoAlt });
       } catch (e) {
         setError(e instanceof Error ? e.message : friendlyError());
         break;
       }
     }
-    patch({ pendingImages: nextImages });
+    patch({ pendingImages: resultImages });
     setImageBusy(false);
   };
 
@@ -436,6 +467,24 @@ function ProductWizardBody({
         stock: Math.max(0, Math.min(10000, Math.round(Number(draft.stock[s] || 0)))),
       }));
 
+      const enrichedImages = draft.pendingImages.map((img, idx) => ({
+        storage_path: img.storage_path,
+        alt_text:
+          img.alt_text && img.alt_text !== draft.name.trim()
+            ? img.alt_text
+            : generateProductImageAlt(
+                {
+                  name: draft.name.trim(),
+                  categoryLabel: catLabel,
+                  colours: colourList,
+                  fabric: draft.fabric,
+                  gsm: draft.gsm,
+                  fit: draft.fit,
+                },
+                idx
+              ),
+      }));
+
       const { data: newId, error: rpcError } = await supabase.rpc('admin_create_product', {
         p_name: draft.name.trim(),
         p_category_id: draft.categoryId,
@@ -446,7 +495,7 @@ function ProductWizardBody({
         p_description: draft.description.trim() || null,
         p_vrindavan: draft.vrindavan,
         p_sizes: sizes,
-        p_images: draft.pendingImages,
+        p_images: enrichedImages,
         p_colours: colourList,
         p_audience: draft.audience,
         p_design_story: draft.designStory.trim(),
@@ -469,6 +518,13 @@ function ProductWizardBody({
         setError(friendlyError(rpcError));
         return;
       }
+
+      await supabase.rpc('admin_set_product_seo', {
+        p_product_id: newId,
+        p_seo_title: effectiveSeoTitle,
+        p_seo_description: effectiveSeoDesc,
+        p_seo_keywords: effectiveSeoKeywords,
+      });
 
       if (numericSale !== null) {
         const saleCreateRes = await supabase.rpc('admin_set_sale_price', {
@@ -617,7 +673,20 @@ function ProductWizardBody({
         p_product_id: product.id,
         p_images: draft.pendingImages.map((img, i) => ({
           storage_path: img.storage_path,
-          alt_text: img.alt_text,
+          alt_text:
+            img.alt_text && img.alt_text !== draft.name.trim()
+              ? img.alt_text
+              : generateProductImageAlt(
+                  {
+                    name: draft.name.trim(),
+                    categoryLabel: catLabel,
+                    colours: colourList,
+                    fabric: draft.fabric,
+                    gsm: draft.gsm,
+                    fit: draft.fit,
+                  },
+                  i
+                ),
           sort_order: i,
         })),
       });
@@ -627,6 +696,13 @@ function ProductWizardBody({
         return;
       }
     }
+
+    await supabase.rpc('admin_set_product_seo', {
+      p_product_id: product.id,
+      p_seo_title: effectiveSeoTitle,
+      p_seo_description: effectiveSeoDesc,
+      p_seo_keywords: effectiveSeoKeywords,
+    });
 
     if (draft.reviewsEnabled !== (product.reviews_enabled ?? true)) {
       await supabase.rpc('admin_toggle_product_reviews', {
@@ -659,6 +735,103 @@ function ProductWizardBody({
   const catLabel =
     categories.find((c) => c.id === draft.categoryId)?.label ??
     (mode === 'edit' ? 'Assigned Category' : 'Category');
+
+  const computedSeo = useMemo(
+    () =>
+      generateProductSeo({
+        name: draft.name,
+        categoryLabel: catLabel,
+        audience: draft.audience,
+        colours: draft.colours,
+        fabric: draft.fabric,
+        gsm: draft.gsm,
+        fit: draft.fit,
+        printMethod: draft.printMethod,
+        themeLine: draft.themeLine,
+        description: draft.description,
+        price: draft.price,
+        mrp: draft.mrp,
+        vrindavan: draft.vrindavan,
+        slug: product?.slug ?? buildSlugPreview(draft.name),
+        imageCount: draft.pendingImages.length,
+        hasCustomAlt: draft.pendingImages.length > 0,
+      }),
+    [
+      draft.name,
+      catLabel,
+      draft.audience,
+      draft.colours,
+      draft.fabric,
+      draft.gsm,
+      draft.fit,
+      draft.printMethod,
+      draft.themeLine,
+      draft.description,
+      draft.price,
+      draft.mrp,
+      draft.vrindavan,
+      product?.slug,
+      draft.pendingImages.length,
+    ]
+  );
+
+  const effectiveSeoTitle = (draft.seoAuto ? computedSeo.seoTitle : draft.seoTitle) || computedSeo.seoTitle;
+  const effectiveSeoDesc =
+    (draft.seoAuto ? computedSeo.seoDescription : draft.seoDescription) || computedSeo.seoDescription;
+  const effectiveSeoKeywords =
+    (draft.seoAuto ? computedSeo.seoKeywords : draft.seoKeywords) || computedSeo.seoKeywords;
+
+  const liveSeoChecks = useMemo(
+    () =>
+      evaluateProductSeoAudit({
+        name: draft.name,
+        seoTitle: effectiveSeoTitle,
+        seoDescription: effectiveSeoDesc,
+        seoKeywords: effectiveSeoKeywords,
+        imageCount: draft.pendingImages.length,
+        hasCustomAlt: draft.pendingImages.every((img) => Boolean(img.alt_text.trim())),
+        fabric: draft.fabric,
+        gsm: draft.gsm,
+        description: draft.description,
+      }),
+    [
+      draft.name,
+      effectiveSeoTitle,
+      effectiveSeoDesc,
+      effectiveSeoKeywords,
+      draft.pendingImages,
+      draft.fabric,
+      draft.gsm,
+      draft.description,
+    ]
+  );
+  const liveSeoScore = Math.round(
+    (liveSeoChecks.filter((c) => c.passed).length / liveSeoChecks.length) * 100
+  );
+
+  const applySpecialistSeoNow = () => {
+    const updatedImages = draft.pendingImages.map((img, idx) => ({
+      ...img,
+      alt_text: generateProductImageAlt(
+        {
+          name: draft.name || product?.name || 'SHREEJI Piece',
+          categoryLabel: catLabel,
+          colours: draft.colours,
+          fabric: draft.fabric,
+          gsm: draft.gsm,
+          fit: draft.fit,
+        },
+        idx
+      ),
+    }));
+    patch({
+      seoTitle: computedSeo.seoTitle,
+      seoDescription: computedSeo.seoDescription,
+      seoKeywords: computedSeo.seoKeywords,
+      seoAuto: false,
+      pendingImages: updatedImages,
+    });
+  };
 
   const relatedCandidates = useMemo(() => {
     const others = allProducts.filter((p) => p.id !== product?.id && p.status !== 'archived');
@@ -1579,6 +1752,96 @@ function ProductWizardBody({
               </>
             )}
           </div>
+
+          {/* Automatic Deep SEO Optimizer Panel */}
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-800">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Deep SEO Optimizer (Auto-Applied on Upload)
+                </p>
+                <p className="text-[0.7rem] text-slate-600">
+                  Automatically writes search-ready Title, Meta Description, Keywords &amp; Image Alt attributes.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[0.68rem] font-bold ${
+                    liveSeoScore >= 85
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : liveSeoScore >= 60
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-rose-100 text-rose-800'
+                  }`}
+                >
+                  SEO Score: {liveSeoScore}/100
+                </span>
+                <button
+                  type="button"
+                  onClick={applySpecialistSeoNow}
+                  className="rounded-lg border border-emerald-600/30 bg-white px-2.5 py-1 text-[0.7rem] font-semibold text-emerald-800 hover:bg-emerald-100/60"
+                >
+                  Auto-Optimize SEO
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-3 text-left">
+              <p className="text-[0.62rem] font-semibold uppercase tracking-wider text-slate-400">Google Search Preview</p>
+              <p className="mt-1 truncate text-[0.7rem] text-emerald-700">
+                https://shreeji-alpha.vercel.app/products/{product?.slug ?? buildSlugPreview(draft.name)}
+              </p>
+              <p className="truncate text-sm font-semibold text-blue-700">{effectiveSeoTitle}</p>
+              <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">{effectiveSeoDesc}</p>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-semibold text-slate-700 sm:col-span-2">
+                SEO Title ({effectiveSeoTitle.length}/64)
+                <input
+                  value={effectiveSeoTitle}
+                  maxLength={120}
+                  onChange={(e) => patch({ seoTitle: e.target.value, seoAuto: false })}
+                  className="mt-1 min-h-[38px] w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-700 sm:col-span-2">
+                SEO Meta Description ({effectiveSeoDesc.length}/160)
+                <textarea
+                  rows={2}
+                  maxLength={240}
+                  value={effectiveSeoDesc}
+                  onChange={(e) => patch({ seoDescription: e.target.value, seoAuto: false })}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-700 sm:col-span-2">
+                Semantic Keywords
+                <input
+                  value={effectiveSeoKeywords}
+                  maxLength={300}
+                  onChange={(e) => patch({ seoKeywords: e.target.value, seoAuto: false })}
+                  className="mt-1 min-h-[38px] w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900"
+                />
+              </label>
+            </div>
+
+            <ul className="grid gap-1.5 sm:grid-cols-2">
+              {liveSeoChecks.map((chk) => (
+                <li
+                  key={chk.key}
+                  className={`flex items-center justify-between rounded-md border px-2.5 py-1.5 text-[0.68rem] ${
+                    chk.passed
+                      ? 'border-emerald-200 bg-white text-emerald-800'
+                      : 'border-amber-200 bg-amber-50/70 text-amber-800'
+                  }`}
+                >
+                  <span className="font-semibold">{chk.passed ? '✓' : '!'} {chk.label}</span>
+                  <span className="text-slate-500">{chk.detail}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       )}
 
@@ -1647,6 +1910,10 @@ function ProductWizardBody({
                     .filter(Boolean)
                     .length}{' '}
                   fields (empty hidden)
+                </dd>
+                <dt className="font-semibold">Deep SEO Score:</dt>
+                <dd className="font-semibold text-emerald-700">
+                  {liveSeoScore}/100 (Schema + Sitemap + Meta Auto-Ready)
                 </dd>
               </dl>
 

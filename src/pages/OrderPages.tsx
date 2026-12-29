@@ -28,6 +28,7 @@ import {
   type Order,
 } from '@/lib/orderLookup';
 import { buildOrderWhatsAppMessage, buildWhatsAppChatUrl } from '@/lib/whatsapp';
+import { useSeo } from '@/lib/seo';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 
 const CANONICAL_STEPS: CanonicalOrderStatus[] = [
@@ -531,6 +532,12 @@ function OrderShell({
 }
 
 export function OrderConfirmationPage() {
+  useSeo({
+    title: 'Order Confirmation — SHREEJI',
+    description: 'View your SHREEJI order confirmation, payment instructions, and invoice link.',
+    canonicalPath: '/order-confirmation',
+    noindex: true,
+  });
   const [params] = useSearchParams();
   const token = params.get('order') ?? '';
   const [order, setOrder] = useState<Order | null>(null);
@@ -687,6 +694,12 @@ export function OrderConfirmationPage() {
 }
 
 export function TrackOrderPage() {
+  useSeo({
+    title: 'Track Order — SHREEJI',
+    description: 'Track your SHREEJI order status, payment verification, and courier AWB.',
+    canonicalPath: '/track-order',
+    noindex: true,
+  });
   const [params, setParams] = useSearchParams();
   const token = params.get('order') ?? '';
   const [orderNumber, setOrderNumber] = useState('');

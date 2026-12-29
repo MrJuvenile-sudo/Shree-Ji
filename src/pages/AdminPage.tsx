@@ -60,6 +60,7 @@ import { useAuth } from '@/lib/auth';
 import { normalizeOrderStatus, normalizePaymentStatus } from '@/lib/orderLookup';
 import { usePaymentSettings } from '@/lib/settings';
 import { buildWhatsAppChatUrl } from '@/lib/whatsapp';
+import { useSeo } from '@/lib/seo';
 import { supabase } from '@/lib/supabase';
 import {
   MEDIA_SLOT_LABELS,
@@ -217,6 +218,12 @@ function formatMoney(value: number): string {
 }
 
 export default function AdminPage() {
+  useSeo({
+    title: 'Admin Workspace — SHREEJI',
+    description: 'Private SHREEJI store administration workspace.',
+    canonicalPath: '/admin',
+    noindex: true,
+  });
   const { user, loading: authLoading, signOut } = useAuth();
   const [role, setRole] = useState<AdminRole | null>(null);
   const [assignedModules, setAssignedModules] = useState<string[]>([]);
