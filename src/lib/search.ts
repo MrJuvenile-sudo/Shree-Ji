@@ -20,6 +20,7 @@ export const SITE_QUICK_LINKS: SiteQuickLink[] = [
   { label: 'Design Your Own', subtitle: 'Request a custom design', to: '/customize', keywords: 'customize custom design own print personalized' },
   { label: 'Track Order', subtitle: 'Live 8-step dispatch status', to: '/track-order', keywords: 'track order status delivery courier shipment' },
   { label: 'My Orders', subtitle: 'Order history & GST invoices', to: '/account/orders', keywords: 'orders history invoice receipt' },
+  { label: 'Your Addresses', subtitle: 'Add, change & update delivery addresses', to: '/account/addresses', keywords: 'address addresses delivery shipping pincode change edit update' },
   { label: 'Wishlist', subtitle: 'Saved favourite designs', to: '/wishlist', keywords: 'wishlist saved heart favourites favorites' },
   { label: 'Shopping Bag', subtitle: 'View cart & checkout', to: '/cart', keywords: 'cart bag checkout buy' },
   { label: 'Size Guide', subtitle: 'Chest, length & fit measurements', to: '/size-guide', keywords: 'size guide measurement chart small medium large xl' },

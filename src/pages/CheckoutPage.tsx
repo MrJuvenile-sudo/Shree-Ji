@@ -8,6 +8,15 @@ import { supabase } from '@/lib/supabase';
 import { isValidUpiVpa, useBusinessSettings } from '@/lib/settings';
 import { productImageUrl } from '@/lib/products';
 import { evaluateShippingAndPincode } from '@/lib/cart';
+import {
+  EMPTY_ADDRESS_FIELDS,
+  INDIAN_STATES,
+  fetchUserAddresses,
+  normalizeIndianPhone,
+  saveUserAddress,
+  validateAddressFields,
+  type SavedAddress,
+} from '@/lib/addresses';
 
 interface FormState {
   full_name: string;
@@ -21,24 +30,9 @@ interface FormState {
 }
 
 const EMPTY: FormState = {
-  full_name: '',
-  phone: '',
+  ...EMPTY_ADDRESS_FIELDS,
   email: '',
-  line1: '',
-  line2: '',
-  city: '',
-  state: '',
-  pincode: '',
 };
-
-const INDIAN_STATES = [
-  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi', 'Goa',
-  'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala',
-  'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha',
-  'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh',
-  'Uttarakhand', 'West Bengal', 'Jammu & Kashmir', 'Ladakh', 'Puducherry', 'Chandigarh',
-  'Andaman & Nicobar Islands', 'Dadra & Nagar Haveli and Daman & Diu',
-];
 
 type PaymentMethod = 'upi' | 'whatsapp' | 'cod';
 
@@ -50,14 +44,12 @@ interface CouponState {
 }
 
 function validate(form: FormState): Partial<Record<keyof FormState, string>> {
-  const errors: Partial<Record<keyof FormState, string>> = {};
-  if (form.full_name.trim().length < 2) errors.full_name = 'Please enter your full name.';
-  if (!/^[6-9][0-9]{9}$/.test(form.phone)) errors.phone = 'Enter a 10-digit Indian mobile number.';
-  if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) errors.email = 'Enter a valid email (optional but recommended).';
-  if (form.line1.trim().length < 3) errors.line1 = 'Enter a house number and street.';
-  if (!form.city.trim()) errors.city = 'Enter your city.';
-  if (!form.state) errors.state = 'Select your state.';
-  if (!/^[1-9][0-9]{5}$/.test(form.pincode)) errors.pincode = 'Enter a valid 6-digit pincode.';
+  const errors: Partial<Record<keyof FormState, string>> = {
+    ...validateAddressFields(form),
+  };
+  if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
+    errors.email = 'Enter a valid email (optional but recommended).';
+  }
   return errors;
 }
 
@@ -93,10 +85,13 @@ export default function CheckoutPage() {
     () => initialDraft.couponState ?? { status: 'idle', message: '', discount: 0, code: '' }
   );
   const [method, setMethod] = useState<PaymentMethod>(() => initialDraft.method ?? 'upi');
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+  const [saveAddressChecked, setSaveAddressChecked] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
-  // Auto-prefill empty checkout fields from signed-in account profile & latest order address
+  // Auto-prefill empty checkout fields from saved addresses, account profile & latest order
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
@@ -105,7 +100,8 @@ export default function CheckoutPage() {
       const metaPhone = typeof user.user_metadata?.phone === 'string' ? user.user_metadata.phone.trim() : '';
       const userEmail = user.email ?? '';
 
-      const [profileRes, lastOrderRes] = await Promise.all([
+      const [addrList, profileRes, lastOrderRes] = await Promise.all([
+        fetchUserAddresses(user.id).catch(() => [] as SavedAddress[]),
         supabase.from('profiles').select('display_name, phone').eq('id', user.id).maybeSingle(),
         supabase
           .from('orders')
@@ -117,18 +113,23 @@ export default function CheckoutPage() {
       ]);
       if (cancelled) return;
 
+      setSavedAddresses(addrList);
+      const defAddr = addrList.find((a) => a.is_default) ?? addrList[0] ?? null;
+      if (defAddr) setSelectedAddressId(defAddr.id);
+
       const p = profileRes.data as { display_name?: string; phone?: string } | null;
       const o = lastOrderRes.data as Partial<FormState> | null;
+      const preferred = defAddr ?? o;
 
       setForm((prev) => ({
-        full_name: prev.full_name || o?.full_name || p?.display_name || metaName || '',
-        phone: prev.phone || o?.phone || p?.phone || metaPhone || '',
+        full_name: prev.full_name || preferred?.full_name || p?.display_name || metaName || '',
+        phone: prev.phone || normalizeIndianPhone(preferred?.phone || p?.phone || metaPhone || ''),
         email: prev.email || o?.email || userEmail || '',
-        line1: prev.line1 || o?.line1 || '',
-        line2: prev.line2 || o?.line2 || '',
-        city: prev.city || o?.city || '',
-        state: prev.state || o?.state || '',
-        pincode: prev.pincode || o?.pincode || '',
+        line1: prev.line1 || preferred?.line1 || '',
+        line2: prev.line2 || preferred?.line2 || '',
+        city: prev.city || preferred?.city || '',
+        state: prev.state || preferred?.state || '',
+        pincode: prev.pincode || preferred?.pincode || '',
       }));
     })();
     return () => {
@@ -199,6 +200,9 @@ export default function CheckoutPage() {
     let value = e.target.value;
     if (key === 'phone') value = value.replace(/[^0-9]/g, '').slice(0, 10);
     if (key === 'pincode') value = value.replace(/[^0-9]/g, '').slice(0, 6);
+    if (key === 'line1' || key === 'line2' || key === 'city' || key === 'state' || key === 'pincode') {
+      setSelectedAddressId(null);
+    }
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((er) => ({ ...er, [key]: undefined }));
   };
@@ -270,6 +274,20 @@ export default function CheckoutPage() {
 
       const result = data as { guest_token?: string };
       if (!result?.guest_token) throw new Error('unexpected');
+
+      if (user && saveAddressChecked && !selectedAddressId) {
+        await saveUserAddress(user.id, {
+          label: 'Home',
+          full_name: form.full_name.trim(),
+          phone: form.phone,
+          line1: form.line1.trim(),
+          line2: form.line2.trim(),
+          city: form.city.trim(),
+          state: form.state,
+          pincode: form.pincode,
+          is_default: savedAddresses.length === 0,
+        }).catch(() => undefined);
+      }
 
       try {
         sessionStorage.setItem('shreeji.lastOrderToken', result.guest_token);
@@ -431,7 +449,81 @@ export default function CheckoutPage() {
           </section>
 
           <section aria-labelledby="address-heading" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <h2 id="address-heading" className="border-b border-slate-100 pb-3 font-heading text-lg font-bold text-slate-900">2. Delivery Address</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <h2 id="address-heading" className="font-heading text-lg font-bold text-slate-900">2. Delivery Address</h2>
+              {user && (
+                <Link to="/account/addresses" className="text-xs font-semibold text-[#64152F] hover:underline">
+                  Manage Saved Addresses
+                </Link>
+              )}
+            </div>
+
+            {user && savedAddresses.length > 0 && (
+              <div className="mt-4 space-y-2.5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Saved Addresses
+                </p>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {savedAddresses.map((addr) => {
+                    const isSelected = selectedAddressId === addr.id;
+                    return (
+                      <button
+                        key={addr.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAddressId(addr.id);
+                          setForm((prev) => ({
+                            ...prev,
+                            full_name: addr.full_name,
+                            phone: normalizeIndianPhone(addr.phone),
+                            line1: addr.line1,
+                            line2: addr.line2 || '',
+                            city: addr.city,
+                            state: addr.state,
+                            pincode: addr.pincode,
+                          }));
+                          setErrors({});
+                        }}
+                        className={`rounded-lg border p-3 text-left text-xs transition-all ${
+                          isSelected
+                            ? 'border-[#64152F] bg-[#FFF9F1] ring-1 ring-[#64152F]'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900">
+                            {addr.full_name}{' '}
+                            <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[0.6rem] font-semibold uppercase text-slate-600">
+                              {addr.label}
+                            </span>
+                          </span>
+                          {addr.is_default && (
+                            <span className="text-[0.62rem] font-semibold text-[#64152F]">Default</span>
+                          )}
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-slate-600">
+                          {addr.line1}{addr.line2 ? `, ${addr.line2}` : ''}, {addr.city}, {addr.state} — {addr.pincode}
+                        </p>
+                        <p className="mt-0.5 font-medium text-slate-500">+91 {normalizeIndianPhone(addr.phone)}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+                {selectedAddressId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAddressId(null);
+                      setForm((prev) => ({ ...prev, line1: '', line2: '', city: '', state: '', pincode: '' }));
+                    }}
+                    className="text-xs font-semibold text-indigo-700 hover:underline"
+                  >
+                    + Use a different delivery address
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {field('line1', 'Address line 1', { autoComplete: 'address-line1', placeholder: 'House no., building, street' })}
               {field('line2', 'Address line 2', { autoComplete: 'address-line2', placeholder: 'Landmark, area' }, true)}
@@ -458,6 +550,18 @@ export default function CheckoutPage() {
               </div>
               {field('pincode', 'Pincode', { inputMode: 'numeric', autoComplete: 'postal-code', placeholder: '6-digit pincode' })}
             </div>
+
+            {user && !selectedAddressId && (
+              <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={saveAddressChecked}
+                  onChange={(e) => setSaveAddressChecked(e.target.checked)}
+                  className="h-4 w-4 accent-[#64152F]"
+                />
+                <span>Save this address to My Account for future orders</span>
+              </label>
+            )}
           </section>
 
           <section aria-labelledby="payment-heading" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">

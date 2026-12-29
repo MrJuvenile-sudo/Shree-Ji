@@ -23,6 +23,7 @@ import {
   InvoicePage,
 } from '@/pages/OrderAccountPages';
 import { WishlistPage, AccountPage, NotFoundPage } from '@/pages/SimplePages';
+import AddressBookPage from '@/pages/AddressBookPage';
 import {
   SizeGuidePage,
   FabricCarePage,
@@ -122,6 +123,7 @@ function StoreRoutes() {
         <Route path="/order-confirmation" element={<OrderConfirmationPage />} />
         <Route path="/pay/:token" element={<PaymentPage />} />
         <Route path="/account/orders" element={<OrderHistoryPage />} />
+        <Route path="/account/addresses" element={<AddressBookPage />} />
         <Route path="/orders/:orderId" element={<OrderDetailPage />} />
         <Route path="/invoice/:orderId" element={<InvoicePage />} />
         <Route path="/wishlist" element={<WishlistPage />} />

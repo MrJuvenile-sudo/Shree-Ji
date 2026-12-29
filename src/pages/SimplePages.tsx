@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth';
 import { usePaymentSettings } from '@/lib/settings';
 import { buildGeneralWhatsAppMessage, buildWhatsAppChatUrl } from '@/lib/whatsapp';
 import { supabase } from '@/lib/supabase';
+import { fetchUserAddresses, type SavedAddress } from '@/lib/addresses';
 import { signInWithGoogleUniversal } from '@/lib/capacitor';
 import { fetchProducts, type Product } from '@/lib/products';
 import { DbProductCard, ProductGridSkeleton, CarouselSkeleton } from '@/components/CatalogUI';
@@ -154,6 +155,7 @@ export function AccountPage() {
   const paymentSettings = usePaymentSettings();
   const [orders, setOrders] = useState<OrderSummary[] | null>(null);
   const [ordersError, setOrdersError] = useState(false);
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [adminRole, setAdminRole] = useState<string | null>(null);
   const [profilePhone, setProfilePhone] = useState('');
   const [phoneSaving, setPhoneSaving] = useState(false);
@@ -190,6 +192,13 @@ export function AccountPage() {
       }
     };
     void fetchRecentOrders();
+    fetchUserAddresses(user.id)
+      .then((list) => {
+        if (!cancelled) setSavedAddresses(list);
+      })
+      .catch(() => {
+        // ignore if offline
+      });
     Promise.resolve(supabase.from('profiles').select('phone').eq('id', user.id).maybeSingle())
       .then((res) => {
         if (cancelled) return;
@@ -229,6 +238,13 @@ export function AccountPage() {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         void fetchRecentOrders();
+        fetchUserAddresses(user.id)
+          .then((list) => {
+            if (!cancelled) setSavedAddresses(list);
+          })
+          .catch(() => {
+            // ignore
+          });
     Promise.resolve(supabase.rpc('admin_get_my_access'))
       .then((res) => {
         if (cancelled) return;
@@ -341,8 +357,9 @@ export function AccountPage() {
     user.email?.split('@')[0] ||
     'SHREEJI Member';
   const initial = displayName.charAt(0).toUpperCase();
+  const defaultSavedAddress = savedAddresses.find((a) => a.is_default) ?? savedAddresses[0] ?? null;
   const latestOrderAddress = orders?.find((o) => o.line1 && o.city);
-  const displayAddress = savedDraftAddress ?? latestOrderAddress ?? null;
+  const displayAddress = defaultSavedAddress ?? savedDraftAddress ?? latestOrderAddress ?? null;
   const waSupportUrl = paymentSettings?.whatsapp_number
     ? buildWhatsAppChatUrl(paymentSettings.whatsapp_number, buildGeneralWhatsAppMessage())
     : '';
@@ -544,20 +561,25 @@ export function AccountPage() {
             </Link>
 
             <Link
-              to="/checkout"
+              to="/account/addresses"
               className="group flex items-start gap-3.5 border border-gold-400/30 bg-ivory-100 p-4 transition-all hover:border-gold-400 hover:shadow-sm"
             >
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm bg-cream-200 text-indigo-800">
                 <MapPin className="h-5 w-5 text-gold-600" aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="font-heading text-base font-semibold text-indigo-900 group-hover:text-gold-600">
-                  Delivery Address
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-heading text-base font-semibold text-indigo-900 group-hover:text-gold-600">
+                    Your Addresses{savedAddresses.length > 0 ? ` (${savedAddresses.length})` : ''}
+                  </p>
+                  <span className="rounded bg-cream-200 px-1.5 py-0.5 text-[0.62rem] font-semibold uppercase tracking-wider text-[#64152F]">
+                    Edit
+                  </span>
+                </div>
                 <p className="mt-0.5 line-clamp-2 text-xs text-indigo-500">
                   {displayAddress
                     ? `${displayAddress.line1}, ${displayAddress.city} - ${displayAddress.pincode}`
-                    : 'Add or update your shipping address at checkout'}
+                    : 'Add, change or update your saved delivery addresses'}
                 </p>
               </div>
               <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-indigo-400" aria-hidden="true" />
