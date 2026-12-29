@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AdminDashboardCharts } from '@/components/AdminDashboardCharts';
-import { AddProductWizard } from '@/components/AddProductWizard';
+import { AddProductWizard, EditProductWizardModal } from '@/components/AddProductWizard';
+import { BulkProductUploadModal } from '@/components/BulkProductUploadModal';
+import { buildSampleBulkCsv, parseCsvToBulkRows, validateBulkRow } from '@/lib/bulkProducts';
 import { AdminOrdersPanel, type AdminOrderRow } from '@/components/AdminOrdersAndSettings';
 import { AdminPosPanel } from '@/components/AdminPosPanel';
 
@@ -175,5 +177,103 @@ describe('Stage 4: Admin Simplicity & POS', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'L (5)' }));
     expect(screen.getByRole('button', { name: /Complete Sale & Deduct Stock \(₹799\)/i })).toBeTruthy();
+  });
+
+  it('opens existing product inside 4-step EditProductWizardModal with all options accessible', () => {
+    render(
+      <EditProductWizardModal
+        product={{
+          id: 'prod-1',
+          category_id: 'cat-1',
+          image_url: 'products/white-tee.webp',
+          name: 'Radha Rani White Tee',
+          slug: 'radha-rani-white-tee',
+          price: 799,
+          mrp: 999,
+          sale_price: 699,
+          sale_starts_at: null,
+          sale_ends_at: null,
+          is_published: true,
+          vrindavan_collection: true,
+          colours: ['White', 'Ivory'],
+          status: 'active',
+          audience: 'unisex',
+          theme_line: 'Pure devotion',
+          description: 'Soft combed cotton tee',
+          design_story: 'Temple craft',
+          shloka_text: '',
+          shloka_transliteration: '',
+          shloka_translation: '',
+          shloka_source: '',
+          fabric: 'Combed Cotton',
+          gsm: 220,
+          fit: 'Regular',
+          print_method: 'DTG',
+          wash_care: 'Cold wash',
+          country_of_origin: 'India',
+          quality_details: 'Pre-shrunk cotton',
+          reviews_enabled: true,
+          related_product_ids: [],
+          product_variants: [{ id: 'var-1', size: 'L', sku: 'RRWT-L', stock: 12 }],
+          product_collections: [{ collection_id: 'col-1', show_in_menu: true, menu_order: 1, is_featured: false }],
+        }}
+        categories={[{ id: 'cat-1', label: 'T-Shirts' }]}
+        collections={[{ id: 'col-1', slug: 'vrindavan', label: 'Vrindavan', description: null, sort_order: 1, is_active: true }]}
+        allProducts={[]}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        onDeleteRequest={vi.fn()}
+        onArchiveToggle={vi.fn(async () => {})}
+      />
+    );
+    expect(screen.getByText(/Edit Product: Radha Rani White Tee/i)).toBeTruthy();
+    expect(screen.getByDisplayValue('Radha Rani White Tee')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Price, Stock & Collections/i }));
+    expect(screen.getByText(/Size L/i)).toBeTruthy();
+    expect(screen.getByDisplayValue('699')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Story & Specifications/i }));
+    expect(screen.getByRole('button', { name: /\+ 220 GSM Combed Tee/i })).toBeTruthy();
+    expect(screen.getByDisplayValue('Pre-shrunk cotton')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Preview & Save/i }));
+    expect(screen.getByRole('button', { name: /Save All Changes/i })).toBeTruthy();
+  });
+
+  it('parses quoted bulk CSV templates and validates rows inside BulkProductUploadModal', () => {
+    const categories = [
+      { id: 'cat-t', slug: 'tshirts', label: 'T-Shirts', theme_line: '', cta_label: '', sort_order: 1 },
+      { id: 'cat-h', slug: 'hoodies', label: 'Hoodies', theme_line: '', cta_label: '', sort_order: 2 },
+    ];
+    const sample = buildSampleBulkCsv(categories);
+    const parsedSample = parseCsvToBulkRows(sample, categories);
+    expect(parsedSample.length).toBe(2);
+    expect(validateBulkRow(parsedSample[0])).toEqual([]);
+
+    const customCsv = [
+      'name,category,price,mrp,audience,description,colours,stock_s,stock_m,stock_l,stock_xl,vrindavan,publish',
+      '"Braj Fleece Hoodie, Cream",hoodies,1299,1599,women,"Warm fleece, temple style","Cream, Gold",5,10,15,5,yes,no',
+    ].join('\n');
+    const parsed = parseCsvToBulkRows(customCsv, categories);
+    expect(parsed[0].name).toBe('Braj Fleece Hoodie, Cream');
+    expect(parsed[0].categoryId).toBe('cat-h');
+    expect(parsed[0].audience).toBe('women');
+    expect(parsed[0].vrindavan).toBe(true);
+    expect(parsed[0].publish).toBe(false);
+    expect(validateBulkRow(parsed[0])).toEqual([]);
+
+    render(
+      <BulkProductUploadModal
+        open={true}
+        categories={categories}
+        onClose={vi.fn()}
+        onImported={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Bulk Upload Products')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Download CSV Template/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Add Row$/i }));
+    expect(screen.getAllByPlaceholderText(/Radha Rani Ivory Tee/i).length).toBe(3);
   });
 });

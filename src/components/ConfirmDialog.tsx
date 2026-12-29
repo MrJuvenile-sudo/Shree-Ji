@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, X } from 'lucide-react';
 
 export interface ConfirmDialogProps {
@@ -71,8 +72,8 @@ export function ConfirmDialog({
     await onConfirm(trimmed);
   };
 
-  return (
-    <div className="fixed inset-0 z-70 flex items-center justify-center p-4" role="presentation">
+  const dialogNode = (
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" role="presentation">
       <div
         className="fixed inset-0 bg-[#310A18]/60 backdrop-blur-sm animate-fade-in"
         onClick={() => !busy && onClose()}
@@ -159,4 +160,5 @@ export function ConfirmDialog({
       </div>
     </div>
   );
+  return typeof document !== 'undefined' ? createPortal(dialogNode, document.body) : dialogNode;
 }

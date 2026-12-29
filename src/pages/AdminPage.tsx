@@ -11,6 +11,9 @@ import {
   CheckCheck,
   ChevronDown,
   ClipboardList,
+  Copy,
+  ExternalLink,
+  FileSpreadsheet,
   Home,
   Image as ImageIcon,
   LayoutDashboard,
@@ -41,7 +44,8 @@ import {
 } from 'lucide-react';
 import Logo from '@/components/Logo';
 import { AdminDashboardCharts } from '@/components/AdminDashboardCharts';
-import { AddProductWizard } from '@/components/AddProductWizard';
+import { AddProductWizard, EditProductWizardModal, buildDuplicateSeed } from '@/components/AddProductWizard';
+import { BulkProductUploadModal } from '@/components/BulkProductUploadModal';
 import { AdminPosPanel } from '@/components/AdminPosPanel';
 import CustomOrdersAdmin from '@/components/CustomOrdersAdmin';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -81,8 +85,15 @@ import {
   type SectionVisibility,
   type SiteSettings,
 } from '@/lib/settings';
-import { friendlyError as sharedFriendlyError, formatMoney as sharedFormatMoney } from '@/lib/adminShared';
-import { fetchAdminProductImages, uploadProductImage, type Category, type ProductImage } from '@/lib/products';
+import {
+  friendlyError as sharedFriendlyError,
+  formatMoney as sharedFormatMoney,
+  type AdminCategoryRow,
+  type AdminCollectionRow,
+  type AdminProductRow,
+  type AdminVariantRow,
+} from '@/lib/adminShared';
+import { productImageUrl } from '@/lib/products';
 import { EmptyAdmin } from '@/components/EmptyAdmin';
 import { CampaignsAdmin } from '@/components/CampaignsAdmin';
 import { NotificationsAdmin } from '@/components/NotificationsAdmin';
@@ -124,43 +135,10 @@ function toLegacyRole(role: AdminRole): 'owner' | 'manager' | 'order_staff' {
   return 'order_staff';
 }
 
-type VariantRow = { id: string; size: string; sku: string; stock: number };
-type ProductRow = {
-  id: string;
-  name: string;
-  slug: string;
-  price: number;
-  mrp: number;
-  sale_price: number | null;
-  sale_starts_at: string | null;
-  sale_ends_at: string | null;
-  is_published: boolean;
-  vrindavan_collection: boolean;
-  colours: string[] | null;
-  status: 'active' | 'archived';
-  audience: string;
-  theme_line: string | null;
-  description: string | null;
-  design_story: string | null;
-  shloka_text: string | null;
-  shloka_transliteration: string | null;
-  shloka_translation: string | null;
-  shloka_source: string | null;
-  fabric: string | null;
-  gsm: number | null;
-  fit: string | null;
-  print_method: string | null;
-  wash_care: string | null;
-  country_of_origin: string;
-  quality_details?: string | null;
-  reviews_enabled?: boolean;
-  related_product_ids?: string[] | null;
-  product_variants: VariantRow[] | null;
-  product_collections: { collection_id: string; show_in_menu: boolean; menu_order: number; is_featured: boolean }[] | null;
-};
-type CollectionRow = { id: string; slug: string; label: string; description: string | null; sort_order: number; is_active: boolean };
-type CategoryRow = Category;
-type StockHistoryRow = { id: string; old_stock: number; new_stock: number; delta: number; reason: string | null; created_at: string };
+type VariantRow = AdminVariantRow;
+type ProductRow = AdminProductRow;
+type CollectionRow = AdminCollectionRow;
+type CategoryRow = AdminCategoryRow;
 type OrderRow = AdminOrderRow;
 type CouponRow = {
   id: string;
@@ -557,7 +535,7 @@ function AdminWorkspace({
 
       if (canManageCatalogue || hasModuleAccess('custom')) {
         const [productResult, categoryResult, couponResult, collectionResult] = await Promise.all([
-          supabase.from('products').select('id, name, slug, image_url, price, mrp, sale_price, sale_starts_at, sale_ends_at, is_published, vrindavan_collection, colours, status, audience, theme_line, description, design_story, shloka_text, shloka_transliteration, shloka_translation, shloka_source, fabric, gsm, fit, print_method, wash_care, country_of_origin, quality_details, reviews_enabled, related_product_ids, product_variants(id, size, sku, stock), product_collections(collection_id, show_in_menu, menu_order, is_featured)').order('created_at', { ascending: false }).limit(100),
+          supabase.from('products').select('id, category_id, name, slug, image_url, price, mrp, sale_price, sale_starts_at, sale_ends_at, is_published, vrindavan_collection, colours, status, audience, theme_line, description, design_story, shloka_text, shloka_transliteration, shloka_translation, shloka_source, fabric, gsm, fit, print_method, wash_care, country_of_origin, quality_details, reviews_enabled, related_product_ids, product_variants(id, size, sku, stock), product_collections(collection_id, show_in_menu, menu_order, is_featured)').order('created_at', { ascending: false }).limit(100),
           supabase.from('categories').select('*').order('sort_order'),
           supabase.from('coupons').select('id, code, kind, value, min_order_value, is_active').order('created_at', { ascending: false }),
           supabase.from('collections').select('id, slug, label, description, sort_order, is_active').order('sort_order'),
@@ -1570,33 +1548,77 @@ function Catalogue({
   stockWhatsAppMessage: string;
 }) {
   const [actionError, setActionError] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(focusedProductId ?? null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [catalogueQuery, setCatalogueQuery] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(focusedProductId ?? null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [duplicateSeed, setDuplicateSeed] = useState<ReturnType<typeof buildDuplicateSeed> | null>(null);
   const [confirmDeleteProduct, setConfirmDeleteProduct] = useState<ProductRow | null>(null);
+  const [confirmArchiveProduct, setConfirmArchiveProduct] = useState<ProductRow | null>(null);
 
   useEffect(() => {
-    if (focusedProductId) setExpandedId(focusedProductId);
+    if (focusedProductId) setEditingId(focusedProductId);
   }, [focusedProductId]);
 
   const executeDeleteProduct = async (product: ProductRow) => {
     setActionError(null);
     const { error } = await supabase.rpc('admin_delete_product', { p_product_id: product.id });
     if (error) {
-      setActionError(error.message.includes('has orders')
-        ? 'This product has orders, so it cannot be deleted. Archive it instead — its order history stays safe.'
-        : friendlyError());
+      setActionError(
+        error.message.includes('has orders')
+          ? 'This product has orders, so it cannot be deleted. Archive it instead — its order history stays safe.'
+          : friendlyError(error)
+      );
       return;
     }
+    setEditingId(null);
+    setActionSuccess(`Deleted "${product.name}".`);
     onRefresh();
   };
 
-  const outProductsCount = products.filter((p) => p.status !== 'archived' && (p.product_variants ?? []).some((v) => v.stock === 0)).length;
-  const lowProductsCount = products.filter((p) => p.status !== 'archived' && (p.product_variants ?? []).some((v) => v.stock > 0 && v.stock <= 10)).length;
+  const executeArchiveProduct = async (product: ProductRow, archiving: boolean) => {
+    setActionError(null);
+    const { error } = await supabase.rpc('admin_archive_product', {
+      p_product_id: product.id,
+      p_archive: archiving,
+    });
+    if (error) {
+      setActionError(friendlyError(error));
+      return;
+    }
+    setEditingId(null);
+    setActionSuccess(archiving ? `Archived "${product.name}".` : `Restored "${product.name}".`);
+    onRefresh();
+  };
+
+  const outProductsCount = products.filter(
+    (p) => p.status !== 'archived' && (p.product_variants ?? []).some((v) => v.stock === 0)
+  ).length;
+  const lowProductsCount = products.filter(
+    (p) => p.status !== 'archived' && (p.product_variants ?? []).some((v) => v.stock > 0 && v.stock <= 10)
+  ).length;
+
+  const q = catalogueQuery.trim().toLowerCase();
+  const categoryLabelMap = new Map(categories.map((c) => [c.id, c.label]));
 
   const visibleProducts = products.filter((product) => {
-    if (stockFilter === 'out') return product.status !== 'archived' && (product.product_variants ?? []).some((v) => v.stock === 0);
-    if (stockFilter === 'low') return product.status !== 'archived' && (product.product_variants ?? []).some((v) => v.stock > 0 && v.stock <= 10);
-    return true;
+    if (stockFilter === 'out') {
+      if (product.status === 'archived' || !(product.product_variants ?? []).some((v) => v.stock === 0)) return false;
+    } else if (stockFilter === 'low') {
+      if (product.status === 'archived' || !(product.product_variants ?? []).some((v) => v.stock > 0 && v.stock <= 10)) return false;
+    }
+    if (!q) return true;
+    const catLabel = (product.category_id ? categoryLabelMap.get(product.category_id) : '') ?? '';
+    const skus = (product.product_variants ?? []).map((v) => v.sku.toLowerCase()).join(' ');
+    return (
+      product.name.toLowerCase().includes(q) ||
+      product.slug.toLowerCase().includes(q) ||
+      catLabel.toLowerCase().includes(q) ||
+      skus.includes(q)
+    );
   });
+
+  const editingProduct = editingId ? products.find((p) => p.id === editingId) ?? null : null;
 
   return (
     <section className="space-y-5">
@@ -1639,34 +1661,124 @@ function Catalogue({
           </button>
         </div>
 
-        {effectiveOwnerWhatsapp && stockWhatsAppMessage && (outProductsCount > 0 || lowProductsCount > 0) && (
-          <a
-            href={buildWhatsAppChatUrl(effectiveOwnerWhatsapp, stockWhatsAppMessage)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700"
-          >
-            <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-            WhatsApp Stock Alert
-          </a>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+            <input
+              type="search"
+              value={catalogueQuery}
+              onChange={(e) => setCatalogueQuery(e.target.value)}
+              placeholder="Search products, category, SKU…"
+              aria-label="Filter catalogue products"
+              className="h-9 w-52 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 text-xs text-slate-900 sm:w-64"
+            />
+          </div>
+
+          {effectiveOwnerWhatsapp && stockWhatsAppMessage && (outProductsCount > 0 || lowProductsCount > 0) && (
+            <a
+              href={buildWhatsAppChatUrl(effectiveOwnerWhatsapp, stockWhatsAppMessage)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700"
+            >
+              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              WhatsApp Stock Alert
+            </a>
+          )}
+        </div>
       </div>
 
-      {actionError && <p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600" role="alert">{actionError}</p>}
-      <AddProductWizard categories={categories} onCreated={onRefresh} />
-      <div className="space-y-3">
-        {visibleProducts.map((product) =>
-          expandedId === product.id ? (
-            <ProductEditor key={product.id} product={product} allProducts={products} collections={collections} onSaved={onRefresh} onDelete={() => setConfirmDeleteProduct(product)} onCollapse={() => setExpandedId(null)} />
-          ) : (
-            <ProductSummary key={product.id} product={product} onEdit={() => setExpandedId(product.id)} />
-          )
-        )}
+      {actionError && (
+        <p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-600" role="alert">
+          {actionError}
+        </p>
+      )}
+      {actionSuccess && (
+        <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800" role="status">
+          {actionSuccess}
+        </p>
+      )}
+
+      <AddProductWizard
+        categories={categories}
+        collections={collections}
+        allProducts={products}
+        onCreated={onRefresh}
+        externalSeed={duplicateSeed}
+        onClearExternalSeed={() => setDuplicateSeed(null)}
+        headerActions={
+          <button
+            type="button"
+            onClick={() => {
+              setActionError(null);
+              setBulkOpen(true);
+            }}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#64152F]/40 bg-[#FFF9F1] px-3.5 text-xs font-bold text-[#64152F] hover:bg-[#64152F] hover:text-white"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+            Bulk Upload (CSV / Sheet)
+          </button>
+        }
+      />
+
+      <div className="space-y-2.5">
+        {visibleProducts.map((product) => (
+          <ProductSummary
+            key={product.id}
+            product={product}
+            categoryLabel={product.category_id ? categoryLabelMap.get(product.category_id) : undefined}
+            onEdit={() => {
+              setActionError(null);
+              setActionSuccess(null);
+              setEditingId(product.id);
+            }}
+            onDuplicate={() => {
+              setActionError(null);
+              setDuplicateSeed(buildDuplicateSeed(product));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ))}
       </div>
+
+      <EditProductWizardModal
+        product={editingProduct}
+        categories={categories}
+        collections={collections}
+        allProducts={products}
+        onClose={() => setEditingId(null)}
+        onSaved={(msg) => {
+          setEditingId(null);
+          setActionSuccess(msg);
+          onRefresh();
+        }}
+        onDeleteRequest={(p) => setConfirmDeleteProduct(p)}
+        onArchiveToggle={async (p) => {
+          if (p.status === 'archived') {
+            await executeArchiveProduct(p, false);
+          } else {
+            setConfirmArchiveProduct(p);
+          }
+        }}
+      />
+
+      <BulkProductUploadModal
+        open={bulkOpen}
+        categories={categories}
+        onClose={() => setBulkOpen(false)}
+        onImported={() => {
+          onRefresh();
+        }}
+      />
+
       <ConfirmDialog
         open={Boolean(confirmDeleteProduct)}
         title="Delete product?"
-        description={confirmDeleteProduct ? `Permanently delete "${confirmDeleteProduct.name}" with all its sizes and stock? This cannot be undone.` : ''}
+        description={
+          confirmDeleteProduct
+            ? `Permanently delete "${confirmDeleteProduct.name}" with all its sizes and stock? This cannot be undone.`
+            : ''
+        }
         confirmLabel="Delete product"
         tone="danger"
         onClose={() => setConfirmDeleteProduct(null)}
@@ -1675,14 +1787,30 @@ function Catalogue({
           setConfirmDeleteProduct(null);
         }}
       />
+
+      <ConfirmDialog
+        open={Boolean(confirmArchiveProduct)}
+        title="Archive this product?"
+        description="It disappears from the storefront while keeping past orders intact. You can restore it any time."
+        confirmLabel="Archive product"
+        tone="danger"
+        onClose={() => setConfirmArchiveProduct(null)}
+        onConfirm={async () => {
+          if (confirmArchiveProduct) await executeArchiveProduct(confirmArchiveProduct, true);
+          setConfirmArchiveProduct(null);
+        }}
+      />
+
       {visibleProducts.length === 0 && (
         <EmptyAdmin
           text={
-            stockFilter === 'out'
-              ? 'No out-of-stock products right now.'
-              : stockFilter === 'low'
-                ? 'No low-stock products right now.'
-                : 'No products yet — use “Add a new product” above to create your first one.'
+            q
+              ? `No products match "${catalogueQuery}".`
+              : stockFilter === 'out'
+                ? 'No out-of-stock products right now.'
+                : stockFilter === 'low'
+                  ? 'No low-stock products right now.'
+                  : 'No products yet — use “+ Add Product Wizard” or “Bulk Upload” above to add your first products.'
           }
         />
       )}
@@ -1690,590 +1818,112 @@ function Catalogue({
   );
 }
 
-function ProductSummary({ product, onEdit }: { product: ProductRow; onEdit: () => void }) {
+function ProductSummary({
+  product,
+  categoryLabel,
+  onEdit,
+  onDuplicate,
+}: {
+  product: ProductRow;
+  categoryLabel?: string;
+  onEdit: () => void;
+  onDuplicate: () => void;
+}) {
   const archived = product.status === 'archived';
   const onSale = product.sale_price !== null;
   const variants = product.product_variants ?? [];
   const totalStock = variants.reduce((sum, variant) => sum + variant.stock, 0);
   const emptySizes = variants.filter((v) => v.stock === 0);
   const lowSizes = variants.filter((v) => v.stock > 0 && v.stock <= 10);
+  const thumbUrl = productImageUrl(product.image_url);
+
   return (
-    <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3.5 shadow-sm transition-colors hover:border-slate-300 ${archived ? 'border-rose-200 opacity-75' : emptySizes.length > 0 ? 'border-rose-200' : 'border-slate-200'}`}>
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="truncate font-heading text-base font-bold text-slate-900">{product.name}</p>
-          {archived && <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[0.62rem] font-semibold text-rose-700">Archived</span>}
-          <span className={`rounded-full px-2 py-0.5 text-[0.62rem] font-semibold ${product.is_published ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-            {product.is_published ? 'Published' : 'Draft'}
-          </span>
-          {emptySizes.length > 0 && !archived && (
-            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[0.62rem] font-bold text-rose-700">
-              Out: {emptySizes.map((v) => v.size).join(', ')}
+    <div
+      className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3 shadow-sm transition-colors hover:border-slate-300 ${
+        archived ? 'border-rose-200 opacity-75' : emptySizes.length > 0 ? 'border-rose-200' : 'border-slate-200'
+      }`}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-3.5">
+        <div className="h-14 w-12 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-ivory-200">
+          {thumbUrl ? (
+            <img src={thumbUrl} alt={product.name} className="h-full w-full object-cover" loading="lazy" />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-slate-300">
+              <ImageIcon className="h-4 w-4" aria-hidden="true" />
+            </div>
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="truncate font-heading text-base font-bold text-slate-900">{product.name}</p>
+            {categoryLabel && (
+              <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[0.6rem] font-semibold text-slate-600">
+                {categoryLabel}
+              </span>
+            )}
+            {archived && (
+              <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[0.62rem] font-semibold text-rose-700">
+                Archived
+              </span>
+            )}
+            <span
+              className={`rounded-full px-2 py-0.5 text-[0.62rem] font-semibold ${
+                product.is_published ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {product.is_published ? 'Published' : 'Draft'}
             </span>
-          )}
-          {lowSizes.length > 0 && !archived && (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[0.62rem] font-bold text-amber-800">
-              Low: {lowSizes.map((v) => `${v.size}(${v.stock})`).join(', ')}
-            </span>
-          )}
-        </div>
-        <p className="mt-0.5 text-xs text-slate-500">
-          {formatMoney(product.sale_price ?? product.price)}{onSale ? ` (sale, was ${formatMoney(product.price)})` : ''} · {totalStock} in stock
-        </p>
-      </div>
-      <button onClick={onEdit} className="inline-flex min-h-[34px] items-center rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 hover:border-[#64152F] hover:bg-white">
-        Edit
-      </button>
-    </div>
-  );
-}
-
-const SIZE_OPTIONS = ['S', 'M', 'L', 'XL'] as const;
-
-function NewProductForm({ categories, onCreated }: { categories: CategoryRow[]; onCreated: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [price, setPrice] = useState('');
-  const [mrp, setMrp] = useState('');
-  const [themeLine, setThemeLine] = useState('');
-  const [description, setDescription] = useState('');
-  const [colours, setColours] = useState<string[]>([]);
-  const [colourDraft, setColourDraft] = useState('');
-  const [vrindavan, setVrindavan] = useState(false);
-  const [audience, setAudience] = useState('unisex');
-  const [designStory, setDesignStory] = useState('');
-  const [shlokaText, setShlokaText] = useState('');
-  const [shlokaTranslit, setShlokaTranslit] = useState('');
-  const [shlokaTranslation, setShlokaTranslation] = useState('');
-  const [shlokaSource, setShlokaSource] = useState('');
-  const [fabric, setFabric] = useState('');
-  const [gsm, setGsm] = useState('');
-  const [fit, setFit] = useState('');
-  const [printMethod, setPrintMethod] = useState('');
-  const [washCare, setWashCare] = useState('');
-  const [country, setCountry] = useState('India');
-  const [qualityDetails, setQualityDetails] = useState('');
-  const [stock, setStock] = useState<Record<string, string>>({ S: '', M: '', L: '', XL: '' });
-  const [pendingImages, setPendingImages] = useState<{ storage_path: string; alt_text: string }[]>([]);
-  const [imageBusy, setImageBusy] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const productCategories = categories;
-
-  const addImageFiles = async (list: FileList) => {
-    const incoming = Array.from(list);
-    if (incoming.length === 0) return;
-    if (pendingImages.length + incoming.length > 8) { setMessage('A product can have at most 8 images.'); return; }
-    setImageBusy(true); setMessage(null);
-    for (const file of incoming) {
-      try {
-        const result = await uploadProductImage(file, name || 'new-product');
-        setPendingImages((current) => [...current, { storage_path: result.path, alt_text: result.alt }]);
-      } catch (e) {
-        setImageBusy(false);
-        setMessage(e instanceof Error ? e.message : friendlyError());
-        return;
-      }
-    }
-    setImageBusy(false);
-  };
-
-  const create = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setBusy(true); setMessage(null);
-    const sizes = SIZE_OPTIONS.filter((size) => stock[size] !== '').map((size) => ({ size, stock: Number(stock[size] || 0) }));
-    const colourList = colours.map((c) => c.trim()).filter((c) => c.length > 0);
-    const { data, error } = await supabase.rpc('admin_create_product', {
-      p_name: name.trim(),
-      p_category_id: categoryId,
-      p_price: Number(price),
-      p_mrp: Number(mrp || price),
-      p_colour: colourList[0] ?? '',
-      p_theme_line: themeLine.trim(),
-      p_description: description.trim() || null,
-      p_vrindavan: vrindavan,
-      p_sizes: sizes,
-      p_images: pendingImages.map((image) => ({ storage_path: image.storage_path, alt_text: image.alt_text })),
-      p_colours: colourList,
-      p_audience: audience,
-      p_design_story: designStory.trim(),
-      p_shloka_text: shlokaText.trim(),
-      p_shloka_transliteration: shlokaTranslit.trim(),
-      p_shloka_translation: shlokaTranslation.trim(),
-      p_shloka_source: shlokaSource.trim(),
-      p_fabric: fabric.trim(),
-      p_gsm: gsm.trim() === '' ? null : Number(gsm),
-      p_fit: fit.trim(),
-      p_print_method: printMethod.trim(),
-      p_wash_care: washCare.trim(),
-      p_country_of_origin: country.trim(),
-      p_quality_details: qualityDetails.trim(),
-    });
-    setBusy(false);
-    if (error || !data) { setMessage(friendlyError(error)); return; }
-    setMessage('Product created — find it below (marked Unpublished). Its photos are saved with it; tick Published and Save when you are ready to go live.');
-    setName(''); setPrice(''); setMrp(''); setThemeLine(''); setDescription(''); setVrindavan(false); setStock({ S: '', M: '', L: '', XL: '' }); setPendingImages([]); setColours([]); setColourDraft(''); setAudience('unisex'); setDesignStory(''); setShlokaText(''); setShlokaTranslit(''); setShlokaTranslation(''); setShlokaSource(''); setFabric(''); setGsm(''); setFit(''); setPrintMethod(''); setWashCare(''); setCountry('India'); setQualityDetails('');
-    onCreated();
-  };
-
-  if (!open) {
-    return <div className="border border-gold-400/30 bg-ivory-100 p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-heading text-2xl text-indigo-900">Add a new product</h2><p className="mt-1 text-xs text-indigo-500">Creates the product with its sizes and stock in one step. It stays hidden from the store until you publish it below.</p></div><button onClick={() => setOpen(true)} className="btn-primary">+ New product</button></div>{message && <p className="mt-3 text-xs text-green-700" role="status">{message}</p>}</div>;
-  }
-
-  return (
-    <form onSubmit={create} className="border border-gold-400/30 bg-ivory-100 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-heading text-2xl text-indigo-900">Add a new product</h2><button type="button" onClick={() => { setOpen(false); setMessage(null); }} className="min-h-[40px] border border-indigo-700/20 px-3 text-xs text-indigo-600 hover:bg-cream-300">Close</button></div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <label className="text-xs font-medium text-indigo-600">Name *<input required minLength={2} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Radha Rani Classic Tee" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-        <label className="text-xs font-medium text-indigo-600">Category *<select required value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900"><option value="" disabled>Choose…</option>{productCategories.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
-        <label className="text-xs font-medium text-indigo-600">Who is it for<select value={audience} onChange={(e) => setAudience(e.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900"><option value="unisex">Unisex (default)</option><option value="men">Men</option><option value="women">Women</option></select></label>
-        <label className="text-xs font-medium text-indigo-600">Price (₹) *<input required type="number" min="0" value={price} onChange={(e) => setPrice(e.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-        <label className="text-xs font-medium text-indigo-600">MRP (₹) — defaults to price<input type="number" min="0" value={mrp} onChange={(e) => setMrp(e.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-        <label className="text-xs font-medium text-indigo-600">Short theme line<input maxLength={120} value={themeLine} onChange={(e) => setThemeLine(e.target.value)} placeholder="Everyday devotion, softly spoken" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-        <div className="sm:col-span-2">
-          <p className="text-xs font-medium text-indigo-600">Colours (optional, up to 8)</p>
-          <div className="mt-1 flex gap-2">
-            <input value={colourDraft} maxLength={40} onChange={(e) => setColourDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const value = colourDraft.trim(); if (value && !colours.some((c) => c.toLowerCase() === value.toLowerCase()) && colours.length < 8) setColours([...colours, value]); setColourDraft(''); } }} placeholder="Ivory — press Enter to add" className="min-h-[42px] flex-1 border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" />
-            <button type="button" onClick={() => { const value = colourDraft.trim(); if (value && !colours.some((c) => c.toLowerCase() === value.toLowerCase()) && colours.length < 8) setColours([...colours, value]); setColourDraft(''); }} disabled={colours.length >= 8} className="btn-outline">Add</button>
+            {product.vrindavan_collection && (
+              <span className="rounded-full bg-[#FFF9F1] px-2 py-0.5 text-[0.6rem] font-semibold text-[#64152F] ring-1 ring-[#C6A15B]/40">
+                Vrindavan
+              </span>
+            )}
+            {emptySizes.length > 0 && !archived && (
+              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[0.62rem] font-bold text-rose-700">
+                Out: {emptySizes.map((v) => v.size).join(', ')}
+              </span>
+            )}
+            {lowSizes.length > 0 && !archived && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[0.62rem] font-bold text-amber-800">
+                Low: {lowSizes.map((v) => `${v.size}(${v.stock})`).join(', ')}
+              </span>
+            )}
           </div>
-          {colours.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{colours.map((colour) => <span key={colour} className="flex items-center gap-1.5 border border-gold-400/40 bg-cream-200 px-2.5 py-1 text-xs text-indigo-700">{colour}<button type="button" onClick={() => setColours(colours.filter((c) => c !== colour))} className="text-rust-600 hover:text-rust-400" aria-label={`Remove colour ${colour}`}>×</button></span>)}</div>}
-          <p className="mt-1 text-xs text-indigo-500">Buyers see these as choices on the product page.</p>
-        </div>
-        <label className="text-xs font-medium text-indigo-600 sm:col-span-2">Description (optional)<textarea rows={2} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 w-full border border-indigo-700/20 bg-cream-200 px-3 py-2 text-sm text-indigo-900" /></label>
-      </div>
-      <details className="mt-4 border border-gold-400/20 bg-cream-200 px-4 py-3">
-        <summary className="cursor-pointer text-xs font-medium uppercase tracking-widest2 text-indigo-500">Sacred details (optional)</summary>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="text-xs font-medium text-indigo-600 sm:col-span-2">Design story<textarea rows={2} maxLength={2000} value={designStory} onChange={(e) => setDesignStory(e.target.value)} placeholder="The inspiration behind this piece — shown as “Meaning Behind the Design”" className="mt-1 w-full border border-indigo-700/20 bg-ivory-100 px-3 py-2 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600 sm:col-span-2">Shloka (Sanskrit verse)<textarea rows={2} maxLength={500} value={shlokaText} onChange={(e) => setShlokaText(e.target.value)} placeholder="Leave blank to hide the verse section" className="mt-1 w-full border border-indigo-700/20 bg-ivory-100 px-3 py-2 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Transliteration<input maxLength={300} value={shlokaTranslit} onChange={(e) => setShlokaTranslit(e.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-ivory-100 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Verse source<input maxLength={200} value={shlokaSource} onChange={(e) => setShlokaSource(e.target.value)} placeholder="e.g. Bhagavad Gita 2.47" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-ivory-100 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600 sm:col-span-2">Verse meaning (English)<textarea rows={2} maxLength={800} value={shlokaTranslation} onChange={(e) => setShlokaTranslation(e.target.value)} className="mt-1 w-full border border-indigo-700/20 bg-ivory-100 px-3 py-2 text-sm text-indigo-900" /></label>
-        </div>
-      </details>
-      <details className="mt-3 border border-gold-400/20 bg-cream-200 px-4 py-3">
-        <summary className="cursor-pointer text-xs font-medium uppercase tracking-widest2 text-indigo-500">Specifications (optional)</summary>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="text-xs font-medium text-indigo-600">Fabric<input maxLength={120} value={fabric} onChange={(e) => setFabric(e.target.value)} placeholder="Premium combed cotton" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-ivory-100 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">GSM (fabric weight)<input type="number" min="0" max="1000" value={gsm} onChange={(e) => setGsm(e.target.value)} placeholder="240" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-ivory-100 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Fit<input maxLength={80} value={fit} onChange={(e) => setFit(e.target.value)} placeholder="Regular — defaults if blank" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-ivory-100 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Print method<input maxLength={120} value={printMethod} onChange={(e) => setPrintMethod(e.target.value)} placeholder="DTG" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-ivory-100 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Wash care<input maxLength={300} value={washCare} onChange={(e) => setWashCare(e.target.value)} placeholder="Machine wash cold, inside out" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-ivory-100 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Country of origin<input maxLength={80} value={country} onChange={(e) => setCountry(e.target.value)} placeholder="India" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-ivory-100 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600 sm:col-span-2 lg:col-span-3">Quality &amp; Craftsmanship details<textarea rows={2} maxLength={1000} value={qualityDetails} onChange={(e) => setQualityDetails(e.target.value)} placeholder="Pre-shrunk combed cotton, double-stitched seams, fade-resistant devotional ink" className="mt-1 w-full border border-indigo-700/20 bg-ivory-100 px-3 py-2 text-sm text-indigo-900" /></label>
-        </div>
-      </details>
-      <div className="mt-4">
-        <p className="text-xs font-medium uppercase tracking-widest2 text-indigo-500">Sizes and stock *</p>
-        <p className="mt-1 text-xs text-indigo-500">Enter a stock number for every size you want to sell. Leave a size blank to skip it.</p>
-        <div className="mt-2 grid max-w-md grid-cols-4 gap-3">
-          {SIZE_OPTIONS.map((size) => (
-            <label key={size} className="text-xs font-medium text-indigo-600">{size}<input type="number" min="0" max="10000" value={stock[size]} onChange={(e) => setStock({ ...stock, [size]: e.target.value })} placeholder="—" className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-2 text-sm text-indigo-900" /></label>
-          ))}
-        </div>
-        <label className="mt-4 flex items-center gap-2 text-xs text-indigo-600"><input type="checkbox" checked={vrindavan} onChange={(e) => setVrindavan(e.target.checked)} className="accent-indigo-700" /> Part of the Vrindavan collection</label>
-      </div>
-      <div className="mt-4">
-        <p className="text-xs font-medium uppercase tracking-widest2 text-indigo-500">Photos (optional)</p>
-        <p className="mt-1 text-xs text-indigo-500">Uploaded with the product; the first becomes the main shop image. You can add or reorder more any time in the product's Photos section.</p>
-        {pendingImages.length > 0 && (
-          <ul className="mt-2 flex flex-wrap gap-2">
-            {pendingImages.map((image, index) => (
-              <li key={image.storage_path} className="border border-gold-400/30 bg-cream-200 p-1.5 text-center">
-                <img src={createMediaUrl(image.storage_path)} alt={`Photo ${index + 1}`} className="h-16 w-12 object-cover" />
-                <button type="button" onClick={() => setPendingImages((current) => current.filter((_, i) => i !== index))} className="mt-1 block w-full text-[0.65rem] text-rust-600 hover:text-rust-400">Remove</button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {pendingImages.length < 8 && (
-          <label className="mt-2 inline-block cursor-pointer border border-indigo-700/30 px-4 py-2 text-xs font-medium text-indigo-700 hover:border-gold-400">
-            {imageBusy ? 'Uploading…' : '+ Add photos'}
-            <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" disabled={imageBusy} onChange={(event) => { const list = event.target.files; if (list) addImageFiles(list); event.target.value = ''; }} />
-          </label>
-        )}
-      </div>
-      <button disabled={busy} className="btn-primary mt-5">{busy ? 'Creating…' : 'Create product'}</button>
-      {message && <p className={`mt-3 text-xs ${message.startsWith('Product created') ? 'text-green-700' : 'text-rust-600'}`} role="status">{message}</p>}
-    </form>
-  );
-}
-
-function ProductEditor({ product, allProducts, collections, onSaved, onDelete, onCollapse }: { product: ProductRow; allProducts: ProductRow[]; collections: CollectionRow[]; onSaved: () => void; onDelete: () => void; onCollapse: () => void }) {
-  const [name, setName] = useState(product.name);
-  const [price, setPrice] = useState(String(product.price));
-  const [mrp, setMrp] = useState(String(product.mrp));
-  const [published, setPublished] = useState(product.is_published);
-  const [vrindavan, setVrindavan] = useState(product.vrindavan_collection);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const link = product.product_collections?.[0];
-  const [showInMenu, setShowInMenu] = useState(link?.show_in_menu ?? false);
-  const [menuOrder, setMenuOrder] = useState(String(link?.menu_order ?? 0));
-  const [isFeatured, setIsFeatured] = useState(link?.is_featured ?? false);
-  const [salePrice, setSalePrice] = useState(product.sale_price === null ? '' : String(product.sale_price));
-  const [saleStart, setSaleStart] = useState(product.sale_starts_at ? toLocalInput(product.sale_starts_at) : '');
-  const [saleEnd, setSaleEnd] = useState(product.sale_ends_at ? toLocalInput(product.sale_ends_at) : '');
-  const [selectedCollections, setSelectedCollections] = useState<string[]>((product.product_collections ?? []).map((entry) => entry.collection_id));
-  const [colours, setColours] = useState<string[]>(product.colours ?? []);
-  const [colourDraft, setColourDraft] = useState('');
-  const [audience, setAudience] = useState(product.audience || 'unisex');
-  const [themeLine, setThemeLine] = useState(product.theme_line ?? '');
-  const [description, setDescription] = useState(product.description ?? '');
-  const [designStory, setDesignStory] = useState(product.design_story ?? '');
-  const [qualityDetails, setQualityDetails] = useState(product.quality_details ?? '');
-  const [relatedIds, setRelatedIds] = useState<string[]>(product.related_product_ids ?? []);
-  const [shlokaText, setShlokaText] = useState(product.shloka_text ?? '');
-  const [shlokaTranslit, setShlokaTranslit] = useState(product.shloka_transliteration ?? '');
-  const [shlokaTranslation, setShlokaTranslation] = useState(product.shloka_translation ?? '');
-  const [shlokaSource, setShlokaSource] = useState(product.shloka_source ?? '');
-  const [fabric, setFabric] = useState(product.fabric ?? '');
-  const [gsm, setGsm] = useState(product.gsm === null ? '' : String(product.gsm));
-  const [fit, setFit] = useState(product.fit ?? '');
-  const [printMethod, setPrintMethod] = useState(product.print_method ?? '');
-  const [washCare, setWashCare] = useState(product.wash_care ?? '');
-  const [country, setCountry] = useState(product.country_of_origin || 'India');
-  const [collectionMessage, setCollectionMessage] = useState<string | null>(null);
-  const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
-  const archived = product.status === 'archived';
-
-  const addColour = () => {
-    const value = colourDraft.trim();
-    if (value && colours.length < 8 && !colours.some((c) => c.toLowerCase() === value.toLowerCase())) setColours((current) => [...current, value]);
-    setColourDraft('');
-  };
-
-  const save = async () => {
-    setBusy(true); setMessage(null);
-    const { error } = await supabase.rpc('admin_update_product', {
-      p_product_id: product.id,
-      p_name: name,
-      p_price: Number(price),
-      p_mrp: Number(mrp),
-      p_is_published: published,
-      p_vrindavan_collection: vrindavan,
-      p_colours: colours.map((c) => c.trim()).filter((c) => c.length > 0),
-      p_audience: audience,
-      p_theme_line: themeLine,
-      p_description: description,
-      p_design_story: designStory,
-      p_shloka_text: shlokaText,
-      p_shloka_transliteration: shlokaTranslit,
-      p_shloka_translation: shlokaTranslation,
-      p_shloka_source: shlokaSource,
-      p_fabric: fabric,
-      p_gsm: gsm.trim() === '' ? null : Number(gsm),
-      p_fit: fit,
-      p_print_method: printMethod,
-      p_wash_care: washCare,
-      p_country_of_origin: country,
-      p_quality_details: qualityDetails,
-      p_related_product_ids: relatedIds,
-    });
-    if (error) { setMessage(friendlyError(error)); setBusy(false); return; }
-    const menuResult = await supabase.rpc('admin_update_vrindavan_menu', { p_product_id: product.id, p_show_in_menu: showInMenu, p_menu_order: Number(menuOrder || 0), p_is_featured: isFeatured });
-    setMessage(menuResult.error ? friendlyError(menuResult.error) : 'Saved');
-    if (!menuResult.error) onSaved();
-    setBusy(false);
-  };
-
-  const saveSale = async () => {
-    setBusy(true); setMessage(null);
-    const trimmed = salePrice.trim();
-    const { error } = await supabase.rpc('admin_set_sale_price', {
-      p_product_id: product.id,
-      p_sale_price: trimmed === '' ? null : Number(trimmed),
-      p_sale_starts_at: saleStart ? new Date(saleStart).toISOString() : null,
-      p_sale_ends_at: saleEnd ? new Date(saleEnd).toISOString() : null,
-    });
-    setMessage(error ? friendlyError() : trimmed === '' ? 'Sale removed' : 'Sale saved');
-    if (!error) onSaved();
-    setBusy(false);
-  };
-
-  const executeArchiveToggle = async (archiving: boolean) => {
-    setBusy(true); setMessage(null);
-    const { error } = await supabase.rpc('admin_archive_product', { p_product_id: product.id, p_archive: archiving });
-    setMessage(error ? friendlyError() : archiving ? 'Archived' : 'Restored');
-    if (!error) onSaved();
-    setBusy(false);
-  };
-
-  const toggleArchive = async () => {
-    const archiving = !archived;
-    if (archiving) {
-      setConfirmArchiveOpen(true);
-      return;
-    }
-    await executeArchiveToggle(false);
-  };
-
-  const saveCollections = async () => {
-    setBusy(true); setCollectionMessage(null);
-    const { error } = await supabase.rpc('admin_set_product_collections', { p_product_id: product.id, p_collection_ids: selectedCollections });
-    setCollectionMessage(error ? friendlyError() : 'Collections saved');
-    if (!error) onSaved();
-    setBusy(false);
-  };
-
-  return <article className={`border bg-ivory-100 p-5 ${archived ? 'border-rust-200 opacity-80' : 'border-gold-400/30'}`}><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs uppercase tracking-widest2 text-gold-600">Product{archived ? ' · Archived' : ''}</p><h2 className="mt-1 font-heading text-2xl text-indigo-900">{product.name}</h2><p className="mt-1 text-xs text-indigo-500">/{product.slug}</p></div><div className="flex flex-wrap items-center gap-3"><label className="flex items-center gap-2 text-xs text-indigo-600"><input type="checkbox" checked={published} onChange={(event) => setPublished(event.target.checked)} className="accent-indigo-700" /> Published</label><label className="flex items-center gap-2 text-xs text-indigo-600"><input type="checkbox" checked={vrindavan} onChange={(event) => setVrindavan(event.target.checked)} className="accent-indigo-700" /> Vrindavan</label><button onClick={toggleArchive} disabled={busy} className={`min-h-[40px] border px-3 text-xs font-medium ${archived ? 'border-green-700/30 text-green-700 hover:bg-green-50' : 'border-rust-200 text-rust-600 hover:bg-rust-50'}`}>{archived ? 'Restore' : 'Archive'}</button><button onClick={onCollapse} disabled={busy} className="min-h-[40px] border border-indigo-700/20 px-3 text-xs font-medium text-indigo-600 hover:bg-cream-300">Close</button><button onClick={onDelete} disabled={busy} className="min-h-[40px] border border-rust-200 px-3 text-xs font-medium text-rust-600 hover:bg-rust-50" aria-label={`Delete ${product.name}`}>Delete</button></div></div><div className="mt-5 grid gap-3 sm:grid-cols-[1.5fr_0.6fr_0.6fr_auto] sm:items-end"><label className="text-xs font-medium text-indigo-600">Name<input value={name} onChange={(event) => setName(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label><label className="text-xs font-medium text-indigo-600">Price<input type="number" min="0" value={price} onChange={(event) => setPrice(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label><label className="text-xs font-medium text-indigo-600">MRP<input type="number" min="0" value={mrp} onChange={(event) => setMrp(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label><button onClick={save} disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Save'}</button></div>
-      <div className="mt-4 border-t border-gold-400/20 pt-4">
-        <p className="text-xs font-medium uppercase tracking-widest2 text-indigo-500">Sale price</p>
-        <div className="mt-2 grid gap-3 sm:grid-cols-[0.7fr_1fr_1fr_auto] sm:items-end">
-          <label className="text-xs font-medium text-indigo-600">Sale price (₹)<input type="number" min="0" value={salePrice} placeholder="No sale" onChange={(event) => setSalePrice(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Starts (optional)<input type="datetime-local" value={saleStart} onChange={(event) => setSaleStart(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Ends (optional)<input type="datetime-local" value={saleEnd} onChange={(event) => setSaleEnd(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-          <button onClick={saveSale} disabled={busy} className="btn-outline">Save sale</button>
-        </div>
-        <p className="mt-2 text-xs text-indigo-500">Leave sale price empty to remove a sale. The server checks sale price is below the price, and price below MRP.</p>
-      </div>
-      <div className="mt-4 border-t border-gold-400/20 pt-4">
-        <p className="text-xs font-medium uppercase tracking-widest2 text-indigo-500">Vrindavan menu placement</p>
-        <div className="mt-2 flex flex-wrap items-end gap-4">
-          <label className="flex items-center gap-2 text-xs text-indigo-600"><input type="checkbox" checked={showInMenu} onChange={(event) => setShowInMenu(event.target.checked)} className="accent-indigo-700" /> Show in Vrindavan menu</label>
-          <label className="text-xs font-medium text-indigo-600">Menu position<input type="number" min="0" value={menuOrder} onChange={(event) => setMenuOrder(event.target.value)} className="mt-1 h-9 w-20 border border-indigo-700/20 bg-cream-200 px-2 text-sm text-indigo-900" /></label>
-          <label className="flex items-center gap-2 text-xs text-indigo-600"><input type="checkbox" checked={isFeatured} onChange={(event) => setIsFeatured(event.target.checked)} className="accent-indigo-700" /> Featured</label>
-          <p className="text-xs text-indigo-500">Saved with the Save button above.</p>
-        </div>
-      </div>
-      <div className="mt-4 border-t border-gold-400/20 pt-4">
-        <p className="text-xs font-medium uppercase tracking-widest2 text-indigo-500">Colours (up to 8)</p>
-        <div className="mt-2 flex gap-2">
-          <input value={colourDraft} maxLength={40} onChange={(event) => setColourDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addColour(); } }} placeholder="e.g. Ivory" className="min-h-[42px] flex-1 border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900 sm:max-w-xs" />
-          <button type="button" onClick={addColour} disabled={colours.length >= 8} className="btn-outline">Add</button>
-        </div>
-        {colours.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{colours.map((colour) => <span key={colour} className="flex items-center gap-1.5 border border-gold-400/40 bg-cream-200 px-2.5 py-1 text-xs text-indigo-700">{colour}<button type="button" onClick={() => setColours(colours.filter((c) => c !== colour))} className="text-rust-600 hover:text-rust-400" aria-label={`Remove colour ${colour}`}>×</button></span>)}</div>}
-        <p className="mt-2 text-xs text-indigo-500">Saved with the Save button above. Buyers pick from these on the product page.</p>
-      </div>
-      <details className="mt-4 border-t border-gold-400/20 pt-4">
-        <summary className="cursor-pointer text-xs font-medium uppercase tracking-widest2 text-indigo-500">Product page details</summary>
-        <p className="mt-2 text-xs text-indigo-500">Everything buyers read on the product page: theme line, description, design story, sacred verse and specifications. Saved with the Save button above. Empty a box to remove that line from the page.</p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="text-xs font-medium text-indigo-600">Theme line<input maxLength={120} value={themeLine} onChange={(event) => setThemeLine(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Who is it for<select value={audience} onChange={(event) => setAudience(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900"><option value="unisex">Unisex</option><option value="men">Men</option><option value="women">Women</option></select></label>
-          <label className="text-xs font-medium text-indigo-600 sm:col-span-2">Description<textarea rows={3} maxLength={2000} value={description} onChange={(event) => setDescription(event.target.value)} className="mt-1 w-full border border-indigo-700/20 bg-cream-200 px-3 py-2 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600 sm:col-span-2">Design story<textarea rows={2} maxLength={2000} value={designStory} onChange={(event) => setDesignStory(event.target.value)} className="mt-1 w-full border border-indigo-700/20 bg-cream-200 px-3 py-2 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600 sm:col-span-2">Shloka (Sanskrit verse)<textarea rows={2} maxLength={500} value={shlokaText} onChange={(event) => setShlokaText(event.target.value)} className="mt-1 w-full border border-indigo-700/20 bg-cream-200 px-3 py-2 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Transliteration<input maxLength={300} value={shlokaTranslit} onChange={(event) => setShlokaTranslit(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Verse source<input maxLength={200} value={shlokaSource} onChange={(event) => setShlokaSource(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600 sm:col-span-2">Verse meaning (English)<textarea rows={2} maxLength={800} value={shlokaTranslation} onChange={(event) => setShlokaTranslation(event.target.value)} className="mt-1 w-full border border-indigo-700/20 bg-cream-200 px-3 py-2 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Fabric<input maxLength={120} value={fabric} onChange={(event) => setFabric(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">GSM (fabric weight)<input type="number" min="0" max="1000" value={gsm} onChange={(event) => setGsm(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Fit<input maxLength={80} value={fit} onChange={(event) => setFit(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Print method<input maxLength={120} value={printMethod} onChange={(event) => setPrintMethod(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Wash care<input maxLength={300} value={washCare} onChange={(event) => setWashCare(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600">Country of origin<input maxLength={80} value={country} onChange={(event) => setCountry(event.target.value)} className="mt-1 min-h-[42px] w-full border border-indigo-700/20 bg-cream-200 px-3 text-sm text-indigo-900" /></label>
-          <label className="text-xs font-medium text-indigo-600 sm:col-span-2">Quality &amp; Craftsmanship details<textarea rows={2} maxLength={1000} value={qualityDetails} onChange={(event) => setQualityDetails(event.target.value)} className="mt-1 w-full border border-indigo-700/20 bg-cream-200 px-3 py-2 text-sm text-indigo-900" /></label>
-        </div>
-      </details>
-      {allProducts.filter((p) => p.id !== product.id && p.status !== 'archived').length > 0 && (
-        <div className="mt-4 border-t border-gold-400/20 pt-4">
-          <p className="text-xs font-medium uppercase tracking-widest2 text-indigo-500">Related products (optional)</p>
-          <p className="mt-1 text-xs text-indigo-500">Pick products to show under “You may also like”. Leave empty to auto-match by collection/category.</p>
-          <div className="mt-2 flex flex-wrap gap-3">
-            {allProducts
-              .filter((p) => p.id !== product.id && p.status !== 'archived')
-              .map((other) => (
-                <label key={other.id} className="flex items-center gap-2 text-xs text-indigo-700">
-                  <input
-                    type="checkbox"
-                    checked={relatedIds.includes(other.id)}
-                    onChange={(event) =>
-                      setRelatedIds((prev) =>
-                        event.target.checked ? [...prev, other.id] : prev.filter((id) => id !== other.id)
-                      )
-                    }
-                    className="accent-indigo-700"
-                  />
-                  {other.name}
-                </label>
-              ))}
-          </div>
-        </div>
-      )}
-      {collections.length > 0 && (
-        <div className="mt-4 border-t border-gold-400/20 pt-4">
-          <p className="text-xs font-medium uppercase tracking-widest2 text-indigo-500">Collections</p>
-          <div className="mt-2 flex flex-wrap items-center gap-4">
-            {collections.map((collection) => <label key={collection.id} className="flex items-center gap-2 text-xs text-indigo-600"><input type="checkbox" checked={selectedCollections.includes(collection.id)} onChange={(event) => setSelectedCollections((current) => event.target.checked ? [...current, collection.id] : current.filter((id) => id !== collection.id))} className="accent-indigo-700" /> {collection.label}</label>)}
-            <button onClick={saveCollections} disabled={busy} className="btn-outline">Save collections</button>
-          </div>
-          {collectionMessage && <p className={`mt-2 text-xs ${collectionMessage === 'Collections saved' ? 'text-green-700' : 'text-rust-600'}`} role="status">{collectionMessage}</p>}
-        </div>
-      )}
-      <ProductGalleryEditor productId={product.id} productName={product.name} />
-      {message && <p className={`mt-3 text-xs ${message === 'Saved' || message === 'Sale saved' || message === 'Sale removed' || message === 'Archived' || message === 'Restored' ? 'text-green-700' : 'text-rust-600'}`} role="status">{message}</p>}<div className="mt-5 grid gap-2 border-t border-gold-400/20 pt-4 sm:grid-cols-2 lg:grid-cols-4">{(product.product_variants ?? []).map((variant) => <VariantEditor key={variant.id} variant={variant} onSaved={onSaved} />)}</div><ConfirmDialog open={confirmArchiveOpen} title="Archive this product?" description="It disappears from the store but all order history stays safe. You can restore it any time." confirmLabel="Archive product" tone="danger" onClose={() => setConfirmArchiveOpen(false)} onConfirm={async () => { setConfirmArchiveOpen(false); await executeArchiveToggle(true); }} /></article>;
-}
-
-function ProductGalleryEditor({ productId, productName }: { productId: string; productName: string }) {
-  const [images, setImages] = useState<ProductImage[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [confirmRemoveIdx, setConfirmRemoveIdx] = useState<number | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchAdminProductImages(productId)
-      .then((rows) => { if (!cancelled) setImages(rows); })
-      .catch(() => { if (!cancelled) setImages([]); });
-    return () => { cancelled = true; };
-  }, [productId]);
-
-  const persist = async (next: { storage_path: string; alt_text: string }[]) => {
-    setBusy(true); setMessage(null);
-    const { error } = await supabase.rpc('admin_set_product_images', { p_product_id: productId, p_images: next });
-    setBusy(false);
-    if (error) { setMessage(friendlyError()); return; }
-    const rows = await fetchAdminProductImages(productId).catch(() => null);
-    setImages(rows ?? []);
-    setMessage('Images saved');
-  };
-
-  const addFiles = async (list: FileList) => {
-    const incoming = Array.from(list);
-    if (incoming.length === 0) return;
-    if ((images?.length ?? 0) + incoming.length > 8) { setMessage('A product can have at most 8 images.'); return; }
-    setBusy(true); setMessage(null);
-    const uploaded: { storage_path: string; alt_text: string }[] = [];
-    for (const file of incoming) {
-      try {
-        const result = await uploadProductImage(file, productName);
-        uploaded.push({ storage_path: result.path, alt_text: result.alt });
-      } catch (e) {
-        setBusy(false);
-        setMessage(e instanceof Error ? e.message : friendlyError());
-        return;
-      }
-    }
-    await persist([...(images ?? []).map((image) => ({ storage_path: image.storage_path, alt_text: image.alt_text })), ...uploaded]);
-  };
-
-  const removeImage = (index: number) => {
-    setConfirmRemoveIdx(index);
-  };
-
-  const confirmRemoveImage = (index: number) => {
-    const current = (images ?? []).map((image) => ({ storage_path: image.storage_path, alt_text: image.alt_text }));
-    current.splice(index, 1);
-    persist(current);
-  };
-
-  const moveImage = (index: number, direction: -1 | 1) => {
-    const current = (images ?? []).map((image) => ({ storage_path: image.storage_path, alt_text: image.alt_text }));
-    const target = index + direction;
-    if (target < 0 || target >= current.length) return;
-    [current[index], current[target]] = [current[target], current[index]];
-    persist(current);
-  };
-
-  return (
-    <div className="mt-4 border-t border-gold-400/20 pt-4">
-      <p className="text-xs font-medium uppercase tracking-widest2 text-indigo-500">Photos</p>
-      <p className="mt-1 text-xs text-indigo-500">Shown in order on the product page. The first is the main shop image; the second shows on hover. Up to 8, JPG/PNG/WebP, 5 MB each.</p>
-      {images === null ? (
-        <p className="mt-2 text-xs italic text-indigo-500">Loading photos…</p>
-      ) : (
-        <>
-          {images.length > 0 && (
-            <ul className="mt-3 flex flex-wrap gap-3">
-              {images.map((image, index) => (
-                <li key={image.id} className="border border-gold-400/30 bg-cream-200 p-2">
-                  <img src={createMediaUrl(image.storage_path)} alt={image.alt_text || 'Product photo'} className="h-20 w-16 object-cover" />
-                  <div className="mt-1 flex items-center justify-between gap-1 text-[0.65rem] text-indigo-500">
-                    <span>{index === 0 ? 'Main' : `#${index + 1}`}</span>
-                    <span className="flex gap-1">
-                      {index > 0 && <button type="button" onClick={() => moveImage(index, -1)} disabled={busy} className="hover:text-pink-600" aria-label={`Move photo ${index + 1} earlier`}>←</button>}
-                      {index < images.length - 1 && <button type="button" onClick={() => moveImage(index, 1)} disabled={busy} className="hover:text-pink-600" aria-label={`Move photo ${index + 1} later`}>→</button>}
-                      <button type="button" onClick={() => removeImage(index)} disabled={busy} className="text-rust-600 hover:text-rust-400" aria-label={`Remove photo ${index + 1}`}>×</button>
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          {images.length < 8 && (
-            <label className="mt-3 inline-block cursor-pointer border border-indigo-700/30 px-4 py-2 text-xs font-medium text-indigo-700 hover:border-gold-400">
-              {busy ? 'Uploading…' : '+ Add photos'}
-              <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" disabled={busy} onChange={(event) => { const list = event.target.files; if (list) addFiles(list); event.target.value = ''; }} />
-            </label>
-          )}
-        </>
-      )}
-      {message && <p className={`mt-2 text-xs ${message === 'Images saved' ? 'text-green-700' : 'text-rust-600'}`} role="status">{message}</p>}
-      <ConfirmDialog
-        open={confirmRemoveIdx !== null}
-        title="Remove photo?"
-        description="Remove this photo from the product gallery?"
-        confirmLabel="Remove photo"
-        tone="danger"
-        onClose={() => setConfirmRemoveIdx(null)}
-        onConfirm={async () => {
-          if (confirmRemoveIdx !== null) confirmRemoveImage(confirmRemoveIdx);
-          setConfirmRemoveIdx(null);
-        }}
-      />
-    </div>
-  );
-}
-
-function toLocalInput(iso: string): string {
-  const date = new Date(iso);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function VariantEditor({ variant, onSaved }: { variant: VariantRow; onSaved: () => void }) {
-  const [stock, setStock] = useState(String(variant.stock));
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [history, setHistory] = useState<StockHistoryRow[] | null>(null);
-
-  useEffect(() => {
-    setStock(String(variant.stock));
-  }, [variant.stock]);
-
-  const save = async () => {
-    setBusy(true); setError(null);
-    const { error: adjustError } = await supabase.rpc('admin_adjust_stock', { p_variant_id: variant.id, p_new_stock: Number(stock), p_reason: reason });
-    setBusy(false);
-    if (adjustError) { setError(friendlyError()); return; }
-    setReason('');
-    onSaved();
-  };
-  const loadHistory = async () => {
-    const { data, error: historyError } = await supabase.from('stock_history').select('id, old_stock, new_stock, delta, reason, created_at').eq('variant_id', variant.id).order('created_at', { ascending: false }).limit(5);
-    if (historyError) { setError(friendlyError()); return; }
-    setHistory((data ?? []) as StockHistoryRow[]);
-  };
-  const isOut = variant.stock === 0;
-  const isLow = variant.stock > 0 && variant.stock <= 10;
-  return (
-    <div className={`rounded-lg border px-3 py-2.5 ${isOut ? 'border-rose-300 bg-rose-50/80' : isLow ? 'border-amber-300 bg-amber-50/80' : 'border-slate-200 bg-cream-200'}`}>
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-            Size {variant.size}
-            {isOut && <span className="rounded bg-rose-600 px-1.5 py-0.2 text-[0.58rem] font-bold uppercase text-white">Out</span>}
-            {isLow && <span className="rounded bg-amber-200 px-1.5 py-0.2 text-[0.58rem] font-bold uppercase text-amber-950">Low</span>}
+          <p className="mt-0.5 text-xs text-slate-500">
+            <span className="font-semibold text-slate-800">{formatMoney(product.sale_price ?? product.price)}</span>
+            {onSale ? ` (sale, was ${formatMoney(product.price)})` : product.mrp > product.price ? ` (MRP ${formatMoney(product.mrp)})` : ''} ·{' '}
+            {totalStock} in stock · {variants.map((v) => v.size).join('/') || 'No variants'}
           </p>
-          <p className="text-[0.65rem] text-slate-500">{variant.sku} · {variant.stock} in stock</p>
-        </div>
-        <div className="flex items-center gap-1">
-          <label className="sr-only" htmlFor={`stock-${variant.id}`}>Stock for {variant.size}</label>
-          <input id={`stock-${variant.id}`} type="number" min="0" max="10000" value={stock} onChange={(event) => setStock(event.target.value)} className="h-9 w-16 rounded border border-slate-300 bg-white px-2 text-sm" />
-          <button onClick={save} disabled={busy} className="flex h-9 w-9 items-center justify-center rounded border border-slate-200 bg-white text-slate-700 hover:border-[#64152F] hover:text-[#64152F]" aria-label={`Save stock for size ${variant.size}`}>
-            <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
-          </button>
         </div>
       </div>
-      <label className="mt-2 block text-[0.65rem] text-slate-600">
-        Reason (saved in the stock log)
-        <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={200} placeholder="e.g. restocked 50 pcs" className="mt-1 h-8 w-full rounded border border-slate-300 bg-white px-2 text-xs" />
-      </label>
-      {history === null ? <button onClick={loadHistory} className="mt-2 text-[0.65rem] font-medium uppercase tracking-widest2 text-indigo-500 hover:text-[#64152F]">Recent changes</button> : history.length === 0 ? <p className="mt-2 text-[0.65rem] italic text-slate-500">No stock changes recorded yet.</p> : <ul className="mt-2 space-y-0.5">{history.map((entry) => <li key={entry.id} className="text-[0.65rem] text-slate-600">{entry.old_stock} → {entry.new_stock} ({entry.delta > 0 ? '+' : ''}{entry.delta}){entry.reason ? ` · ${entry.reason}` : ''} · {new Date(entry.created_at).toLocaleDateString('en-IN', { dateStyle: 'short' })}</li>)}</ul>}
-      {error && <p className="mt-2 text-[0.65rem] text-rose-600" role="alert">{error}</p>}
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {product.is_published && !archived && (
+          <a
+            href={`/products/${product.slug}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:border-slate-300 hover:text-slate-900"
+          >
+            View <ExternalLink className="h-3 w-3" aria-hidden="true" />
+          </a>
+        )}
+        <button
+          type="button"
+          onClick={onDuplicate}
+          title="Clone into New Product Wizard"
+          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+        >
+          <Copy className="h-3 w-3" aria-hidden="true" /> Duplicate
+        </button>
+        <button
+          type="button"
+          onClick={onEdit}
+          className="inline-flex min-h-[34px] items-center rounded-lg bg-[#64152F] px-3.5 text-xs font-bold text-white hover:bg-[#4C0F23]"
+        >
+          Edit in Wizard
+        </button>
+      </div>
     </div>
   );
 }
