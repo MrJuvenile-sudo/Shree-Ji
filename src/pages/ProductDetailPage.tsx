@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Check,
   ChevronLeft,
@@ -31,7 +31,7 @@ import {
 } from '@/lib/products';
 import { ErrorState } from '@/components/CatalogUI';
 import { supabase } from '@/lib/supabase';
-import { useSeo } from '@/lib/seo';
+import { buildProductSchema, useSeo } from '@/lib/seo';
 import ProductCarousel from '@/components/ProductCarousel';
 import { ReviewsSection } from '@/components/ReviewsSection';
 import { evaluateShippingAndPincode } from '@/lib/cart';
@@ -52,7 +52,8 @@ function DetailSkeleton() {
 }
 
 export default function ProductDetailPage() {
-  const { slug } = useParams<{ slug: string }>();
+  const { slug, colour: routeColour } = useParams<{ slug: string; colour?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { addToCart, toggleWishlist, isWishlisted } = useStore();
   const { settings } = useBusinessSettings();
@@ -168,8 +169,34 @@ export default function ProductDetailPage() {
     []
   );
 
+  const colourFromUrl = routeColour || searchParams.get('colour') || searchParams.get('color') || '';
+  const availableColours = useMemo(() => {
+    if (!product) return [];
+    const list = product.colours && product.colours.length > 0 ? product.colours : product.colour ? [product.colour] : [];
+    return Array.from(new Set(list.map((c) => c.trim()).filter(Boolean)));
+  }, [product]);
+  const selectedColour =
+    availableColours.find((c) => c.toLowerCase() === colourFromUrl.trim().toLowerCase()) ??
+    availableColours[0] ??
+    product?.colour ??
+    '';
+
   const resolvedDescription =
     seoProduct?.description?.trim() || settings.default_product_description.trim() || '';
+
+  const productJsonLd = useMemo(
+    () =>
+      seoProduct
+        ? buildProductSchema(seoProduct, {
+            origin: window.location.origin,
+            description: resolvedDescription,
+            imageUrl: productImageUrl(seoProduct.image_url),
+            ratingValue: reviewSummary.average,
+            reviewCount: reviewSummary.count,
+          })
+        : null,
+    [seoProduct, resolvedDescription, reviewSummary.average, reviewSummary.count]
+  );
 
   useSeo({
     title: seoProduct
@@ -179,28 +206,8 @@ export default function ProductDetailPage() {
       resolvedDescription ||
       'Devotional fashion inspired by Radha Rani, Shri Krishna and Vrindavan. Divine Craft, Timeless Grace.',
     image: seoProduct ? productImageUrl(seoProduct.image_url) : undefined,
-    jsonLd: seoProduct
-      ? {
-          '@context': 'https://schema.org',
-          '@type': 'Product',
-          name: seoProduct.name,
-          description: resolvedDescription || undefined,
-          image: productImageUrl(seoProduct.image_url),
-          brand: { '@type': 'Brand', name: 'SHREEJI' },
-          color: seoProduct.colour,
-          sku: seoProduct.product_variants?.[0]?.sku ?? undefined,
-          offers: {
-            '@type': 'Offer',
-            priceCurrency: 'INR',
-            price: String(effectivePrice(seoProduct)),
-            availability:
-              stockState(seoProduct) === 'out_of_stock'
-                ? 'https://schema.org/OutOfStock'
-                : 'https://schema.org/InStock',
-            itemCondition: 'https://schema.org/NewCondition',
-          },
-        }
-      : null,
+    canonicalPath: seoProduct ? `/products/${seoProduct.slug}` : undefined,
+    jsonLd: productJsonLd,
   });
 
   const checkPincode = () => {
@@ -542,8 +549,34 @@ export default function ProductDetailPage() {
             )}
           </p>
           <p className="mt-1 text-sm text-indigo-500">
-            {product.colours && product.colours.length > 0 ? `Colours: ${product.colours.join(', ')}` : `Colour: ${product.colour}`} · {audienceLabel} fit
+            {availableColours.length > 0 ? `Colour: ${selectedColour}` : product.colour ? `Colour: ${product.colour}` : 'Classic devotional edition'} · {audienceLabel} fit
           </p>
+          {availableColours.length > 1 && (
+            <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Select colour variant">
+              {availableColours.map((col) => {
+                const active = col.toLowerCase() === selectedColour.toLowerCase();
+                return (
+                  <button
+                    key={col}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      const next = new URLSearchParams(searchParams);
+                      next.set('colour', col);
+                      setSearchParams(next, { replace: true });
+                    }}
+                    className={`min-h-[34px] rounded-full border px-3 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'border-[#64152F] bg-[#64152F] text-white'
+                        : 'border-indigo-700/25 bg-white text-indigo-800 hover:border-gold-400'
+                    }`}
+                  >
+                    {col}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <p className="mt-3 text-sm font-medium" aria-live="polite">
             {state === 'out_of_stock' && <span className="text-rust-400">Out of stock</span>}
             {state === 'low_stock' && <span className="text-rust-400">Low stock — order soon</span>}

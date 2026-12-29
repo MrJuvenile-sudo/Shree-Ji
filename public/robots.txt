@@ -2,7 +2,7 @@
 User-agent: *
 Allow: /
 
-# Private, transactional, and internal-search routes
+# Private, transactional, internal-search, and parameterized variant URLs
 Disallow: /admin
 Disallow: /admin/
 Disallow: /account
@@ -16,6 +16,12 @@ Disallow: /pay/
 Disallow: /search
 Disallow: /track-order
 Disallow: /wishlist
+Disallow: /*?*colour=
+Disallow: /*?*color=
+Disallow: /*?*size=
+Disallow: /*?*sort=
+Disallow: /*?*fit=
+Disallow: /*?*instock=
 
 # Explicit crawl allowance for Googlebot (including JS/CSS/image assets)
 User-agent: Googlebot
@@ -33,5 +39,11 @@ Disallow: /pay/
 Disallow: /search
 Disallow: /track-order
 Disallow: /wishlist
+Disallow: /*?*colour=
+Disallow: /*?*color=
+Disallow: /*?*size=
+Disallow: /*?*sort=
+Disallow: /*?*fit=
+Disallow: /*?*instock=
 
 Sitemap: https://shreeji-alpha.vercel.app/sitemap.xml

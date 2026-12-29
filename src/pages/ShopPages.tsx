@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
-import { useSeo } from '@/lib/seo';
+import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { buildCatalogSchema, useSeo } from '@/lib/seo';
 import { ArrowUpRight, ChevronRight } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import {
@@ -100,6 +100,7 @@ export function ProductListing({
   const [loading, setLoading] = useState(true);
   const [quickView, setQuickView] = useState<Product | null>(null);
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
 
   useEffect(() => {
     let cancelled = false;
@@ -116,9 +117,27 @@ export function ProductListing({
     };
   }, []);
 
+  const catalogTitle = searchQuery ? `Search “${searchQuery}” — SHREEJI` : `${title} — SHREEJI`;
+  const catalogJsonLd = useMemo(
+    () =>
+      products && products.length > 0
+        ? buildCatalogSchema({
+            origin: window.location.origin,
+            canonicalPath: location.pathname,
+            title: catalogTitle,
+            description: intro,
+            products,
+          })
+        : null,
+    [products, location.pathname, catalogTitle, intro]
+  );
+
   useSeo({
-    title: searchQuery ? `Search “${searchQuery}” — SHREEJI` : `${title} — SHREEJI`,
+    title: catalogTitle,
     description: intro,
+    canonicalPath: location.pathname,
+    noindex: Boolean(searchQuery),
+    jsonLd: catalogJsonLd,
   });
 
   const sort = (params.get('sort') as 'featured' | 'price_asc' | 'price_desc' | 'name_asc') ?? 'featured';

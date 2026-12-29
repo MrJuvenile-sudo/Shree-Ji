@@ -4,7 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import Logo from '@/components/Logo';
 import Layout from '@/components/Layout';
 import { AboutPage } from '@/pages/ContentPages';
-import { imageSrcSet } from '@/lib/products';
+import { imageSrcSet, type Product } from '@/lib/products';
+import { buildCatalogSchema, buildProductSchema, normalizeCanonicalUrl, useSeo } from '@/lib/seo';
 // @ts-expect-error ESM serverless sitemap module typed via runtime JS
 import { buildSitemapXml } from '../../api/sitemap.js';
 
@@ -206,5 +207,87 @@ describe('Stage 3: Store Upgrades', () => {
     expect(withVrindavanXml).toContain('<loc>https://shreeji-alpha.vercel.app/collections/vrindavan</loc>');
     expect(withVrindavanXml).toContain('<loc>https://shreeji-alpha.vercel.app/collections/festive</loc>');
     expect(withVrindavanXml).toContain('<loc>https://shreeji-alpha.vercel.app/products/vrindavan-tee</loc><lastmod>2026-12-28</lastmod>');
+  });
+
+  it('builds Product & CollectionPage JSON-LD schemas and normalizes color-variant canonical URLs', () => {
+    expect(
+      normalizeCanonicalUrl('https://shreeji-alpha.vercel.app/', '/products/radha-tee/?colour=Ivory&size=M#top')
+    ).toBe('https://shreeji-alpha.vercel.app/products/radha-tee');
+
+    const sampleProduct = {
+      id: 'prod-seo-1',
+      slug: 'radha-tee',
+      name: 'Radha Tee',
+      category_id: 'cat-1',
+      price: 799,
+      mrp: 999,
+      sale_price: null,
+      sale_starts_at: null,
+      sale_ends_at: null,
+      colour: 'Ivory',
+      colours: ['Ivory', 'Maroon'],
+      theme_line: 'Everyday devotion',
+      description: 'Soft combed cotton devotional tee.',
+      design_story: null,
+      shloka_text: null,
+      shloka_transliteration: null,
+      shloka_translation: null,
+      shloka_source: null,
+      fabric: 'Combed Cotton',
+      gsm: 220,
+      fit: 'Regular',
+      print_method: 'DTG',
+      wash_care: 'Cold wash',
+      country_of_origin: 'India',
+      quality_details: null,
+      image_url: 'products/radha-tee.webp',
+      hover_image_url: '',
+      is_published: true,
+      vrindavan_collection: false,
+      status: 'active',
+      audience: 'unisex',
+      categories: { id: 'cat-1', slug: 'tshirts', label: 'T-Shirts' },
+      product_variants: [{ id: 'v1', product_id: 'prod-seo-1', size: 'M', sku: 'RT-M', stock: 5 }],
+    } as Product;
+
+    const catalogSchema = buildCatalogSchema({
+      origin: 'https://shreeji-alpha.vercel.app',
+      canonicalPath: '/shop',
+      title: 'Shop All — SHREEJI',
+      description: 'Every SHREEJI piece in one place.',
+      products: [sampleProduct],
+    });
+    expect(catalogSchema['@type']).toBe('CollectionPage');
+    const itemList = catalogSchema.mainEntity as {
+      '@type': string;
+      numberOfItems: number;
+      itemListElement: { item: Record<string, unknown> }[];
+    };
+    expect(itemList['@type']).toBe('ItemList');
+    expect(itemList.numberOfItems).toBe(1);
+    expect(itemList.itemListElement[0].item['@type']).toBe('Product');
+    expect(itemList.itemListElement[0].item.url).toBe('https://shreeji-alpha.vercel.app/products/radha-tee');
+    expect(itemList.itemListElement[0].item.color).toEqual(['Ivory', 'Maroon']);
+
+    function VariantSeoHarness() {
+      useSeo({
+        title: 'Radha Tee — SHREEJI',
+        description: 'Soft combed cotton devotional tee.',
+        canonicalPath: '/products/radha-tee',
+        jsonLd: buildProductSchema(sampleProduct, {
+          origin: window.location.origin,
+          ratingValue: 4.8,
+          reviewCount: 12,
+        }),
+      });
+      return null;
+    }
+    render(<VariantSeoHarness />);
+    const canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    expect(canonical?.href).toContain('/products/radha-tee');
+    expect(canonical?.href).not.toContain('colour=');
+    const ldNode = document.head.querySelector<HTMLScriptElement>('script[data-seo-dynamic="true"]');
+    expect(ldNode?.textContent).toContain('"Product"');
+    expect(ldNode?.textContent).toContain('"ratingValue":4.8');
   });
 });

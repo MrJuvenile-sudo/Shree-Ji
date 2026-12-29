@@ -10,7 +10,7 @@ import { fetchCategories, fetchProducts, imageSrcSet, type Category, type Produc
 import { fetchPublishedVerses, fetchPublishedDivineNames, fetchActiveMedia, createMediaUrl, type Verse, type MediaSlot, type DivineName } from '@/lib/content';
 import { fetchHomepageContent, type HomepageContent } from '@/lib/homepageContent';
 import { fetchActiveCampaigns, campaignBannerUrl, campaignWindowLabel, isCampaignLive, resolveCampaignProducts, type Campaign } from '@/lib/campaigns';
-import { useSeo } from '@/lib/seo';
+import { buildCatalogSchema, useSeo } from '@/lib/seo';
 import { useBusinessSettings } from '@/lib/settings';
 import Reveal from '@/components/Reveal';
 
@@ -28,15 +28,33 @@ const STYLE_CARDS = [
 ];
 
 export default function HomePage() {
-  useSeo({
-    title: 'SHREEJI — Divine Craft, Timeless Grace',
-    description:
-      'Devotional fashion inspired by Radha Rani, Shri Krishna and Vrindavan. T-shirts, oversized fits, hoodies and bags — bhakti in every thread. Radhe Radhe.',
-  });
   const [tab, setTab] = useState<string>('all');
   const [quickView, setQuickView] = useState<Product | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[] | null>(null);
+
+  const homeCatalogJsonLd = useMemo(
+    () =>
+      products && products.length > 0
+        ? buildCatalogSchema({
+            origin: window.location.origin,
+            canonicalPath: '/',
+            title: 'SHREEJI — Divine Craft, Timeless Grace',
+            description:
+              'Devotional fashion inspired by Radha Rani, Shri Krishna and Vrindavan. T-shirts, oversized fits, hoodies and bags — bhakti in every thread. Radhe Radhe.',
+            products,
+          })
+        : null,
+    [products]
+  );
+
+  useSeo({
+    title: 'SHREEJI — Divine Craft, Timeless Grace',
+    description:
+      'Devotional fashion inspired by Radha Rani, Shri Krishna and Vrindavan. T-shirts, oversized fits, hoodies and bags — bhakti in every thread. Radhe Radhe.',
+    canonicalPath: '/',
+    jsonLd: homeCatalogJsonLd,
+  });
   const [error, setError] = useState<string | null>(null);
   const [verses, setVerses] = useState<Record<'hero_verse' | 'story_verse' | 'vrindavan_verse', Verse | null> | null>(null);
   const [divineNames, setDivineNames] = useState<DivineName[]>([]);

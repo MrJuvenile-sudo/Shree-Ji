@@ -114,6 +114,7 @@ function StoreRoutes() {
         <Route path="/collections/:slug" element={<StorefrontCollectionPage />} />
         <Route path="/search" element={<SearchResultsPage />} />
         <Route path="/products/:slug" element={<ProductDetailPage />} />
+        <Route path="/products/:slug/:colour" element={<ProductDetailPage />} />
         <Route path="/customize" element={<CustomizePage />} />
         <Route path="/custom-order" element={<CustomOrderPage />} />
         <Route path="/cart" element={<CartPage />} />
