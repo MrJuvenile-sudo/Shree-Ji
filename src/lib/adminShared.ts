@@ -67,3 +67,26 @@ export type AdminCollectionRow = {
 };
 
 export type AdminCategoryRow = Category;
+
+export type AdminMobileNumberRow = {
+  id: string;
+  phone: string;
+  phone_normalized: string;
+  full_name: string;
+  email: string;
+  city: string;
+  state: string;
+  pincode: string;
+  address_line: string;
+  user_id: string | null;
+  source: string;
+  sources: string[];
+  orders_count: number;
+  total_spent: number;
+  last_order_number: string;
+  notes: string;
+  whatsapp_opt_in: boolean;
+  last_seen_at: string;
+  created_at: string;
+  updated_at: string;
+};

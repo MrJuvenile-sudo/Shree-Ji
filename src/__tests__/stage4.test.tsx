@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { AdminDashboardCharts } from '@/components/AdminDashboardCharts';
 import { AddProductWizard, EditProductWizardModal } from '@/components/AddProductWizard';
 import { BulkProductUploadModal } from '@/components/BulkProductUploadModal';
+import { MobileNumbersAdmin } from '@/components/MobileNumbersAdmin';
 import { buildSampleBulkCsv, parseCsvToBulkRows, validateBulkRow } from '@/lib/bulkProducts';
 import { AdminOrdersPanel, type AdminOrderRow } from '@/components/AdminOrdersAndSettings';
 import { AdminPosPanel } from '@/components/AdminPosPanel';
@@ -275,5 +276,72 @@ describe('Stage 4: Admin Simplicity & POS', () => {
     expect(screen.getByRole('button', { name: /Download CSV Template/i })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Add Row$/i }));
     expect(screen.getAllByPlaceholderText(/Radha Rani Ivory Tee/i).length).toBe(3);
+  });
+
+  it('renders MobileNumbersAdmin directory with KPIs, filters, search, and Add Mobile modal', () => {
+    render(
+      <MobileNumbersAdmin
+        rows={[
+          {
+            id: 'mob-1',
+            phone: '9876543210',
+            phone_normalized: '9876543210',
+            full_name: 'Radha Das',
+            email: 'radha@example.com',
+            city: 'Vrindavan',
+            state: 'UP',
+            pincode: '281121',
+            address_line: 'Banke Bihari Marg',
+            user_id: 'u-1',
+            source: 'order',
+            sources: ['signup', 'order'],
+            orders_count: 2,
+            total_spent: 1598,
+            last_order_number: 'SHREEJI-1001',
+            notes: 'Prefers L size',
+            whatsapp_opt_in: true,
+            last_seen_at: todayIso,
+            created_at: todayIso,
+            updated_at: todayIso,
+          },
+          {
+            id: 'mob-2',
+            phone: '9123456789',
+            phone_normalized: '9123456789',
+            full_name: 'Krishna Bhakt',
+            email: 'kb@example.com',
+            city: 'Mathura',
+            state: 'UP',
+            pincode: '281001',
+            address_line: '',
+            user_id: null,
+            source: 'design_request',
+            sources: ['design_request'],
+            orders_count: 0,
+            total_spent: 0,
+            last_order_number: '',
+            notes: '',
+            whatsapp_opt_in: true,
+            last_seen_at: todayIso,
+            created_at: todayIso,
+            updated_at: todayIso,
+          },
+        ]}
+        canDelete={true}
+        onRefresh={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/Total Mobile Numbers/i)).toBeTruthy();
+    expect(screen.getAllByText('9876543210').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Radha Das/).length).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByPlaceholderText(/Search mobile, name, email/i), {
+      target: { value: 'Mathura' },
+    });
+    expect(screen.queryAllByText('9876543210').length).toBe(0);
+    expect(screen.getAllByText('9123456789').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /Add Mobile No\./i }));
+    expect(screen.getByRole('dialog', { name: /Add Mobile Number/i })).toBeTruthy();
   });
 });

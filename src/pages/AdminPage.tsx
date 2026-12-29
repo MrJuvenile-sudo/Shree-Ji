@@ -46,6 +46,7 @@ import Logo from '@/components/Logo';
 import { AdminDashboardCharts } from '@/components/AdminDashboardCharts';
 import { AddProductWizard, EditProductWizardModal, buildDuplicateSeed } from '@/components/AddProductWizard';
 import { BulkProductUploadModal } from '@/components/BulkProductUploadModal';
+import { MobileNumbersAdmin } from '@/components/MobileNumbersAdmin';
 import { AdminPosPanel } from '@/components/AdminPosPanel';
 import CustomOrdersAdmin from '@/components/CustomOrdersAdmin';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -90,6 +91,7 @@ import {
   formatMoney as sharedFormatMoney,
   type AdminCategoryRow,
   type AdminCollectionRow,
+  type AdminMobileNumberRow,
   type AdminProductRow,
   type AdminVariantRow,
 } from '@/lib/adminShared';
@@ -101,12 +103,13 @@ import { ReviewsAdminPanel } from '@/components/ReviewsAdmin';
 
 type AdminRole = 'super_admin' | 'admin' | 'staff';
 type LegacyOrNewRole = AdminRole | 'owner' | 'manager' | 'order_staff';
-type Tab = 'overview' | 'catalogue' | 'categories' | 'collections' | 'homepage' | 'orders' | 'payments' | 'custom' | 'coupons' | 'campaigns' | 'notifications' | 'reviews' | 'requests' | 'verses' | 'media' | 'settings' | 'staff';
+type Tab = 'overview' | 'catalogue' | 'categories' | 'collections' | 'homepage' | 'orders' | 'payments' | 'mobile_numbers' | 'custom' | 'coupons' | 'campaigns' | 'notifications' | 'reviews' | 'requests' | 'verses' | 'media' | 'settings' | 'staff';
 
 const ASSIGNABLE_MODULES: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Dashboard Overview' },
   { id: 'orders', label: 'Orders' },
   { id: 'payments', label: 'Payments' },
+  { id: 'mobile_numbers', label: 'Mobile Numbers' },
   { id: 'custom', label: 'Point of Sale (POS)' },
   { id: 'catalogue', label: 'Catalogue & Stock' },
   { id: 'categories', label: 'Categories' },
@@ -203,7 +206,7 @@ const ROLE_LABELS: Record<AdminRole, string> = {
   staff: 'Staff',
 };
 type NavItem = { tab: Tab; label: string; Icon: typeof LayoutDashboard; show: boolean };
-const TAB_TITLES: Record<Tab, string> = { overview: 'Overview', catalogue: 'Catalogue', categories: 'Categories', collections: 'Collections', homepage: 'Homepage', orders: 'Orders', payments: 'Payments', custom: 'Point of Sale', coupons: 'Coupons', campaigns: 'Festivals & Offers', notifications: 'Notifications', reviews: 'Reviews', requests: 'Design requests', verses: 'Devotional content', media: 'Media', settings: 'Site settings', staff: 'Staff' };
+const TAB_TITLES: Record<Tab, string> = { overview: 'Overview', catalogue: 'Catalogue', categories: 'Categories', collections: 'Collections', homepage: 'Homepage', orders: 'Orders', payments: 'Payments', mobile_numbers: 'Mobile Numbers', custom: 'Point of Sale', coupons: 'Coupons', campaigns: 'Festivals & Offers', notifications: 'Notifications', reviews: 'Reviews', requests: 'Design requests', verses: 'Devotional content', media: 'Media', settings: 'Site settings', staff: 'Staff' };
 
 function friendlyError(error?: { message?: string } | null): string {
   return sharedFriendlyError(error);
@@ -415,6 +418,7 @@ function AdminWorkspace({
   const [categories, setCategories] = useState<CategoryRow[]>([]);
   const [collections, setCollections] = useState<CollectionRow[]>([]);
   const [orders, setOrders] = useState<OrderRow[]>([]);
+  const [mobileNumbers, setMobileNumbers] = useState<AdminMobileNumberRow[]>([]);
   const [coupons, setCoupons] = useState<CouponRow[]>([]);
   const [requests, setRequests] = useState<DesignRequestRow[]>([]);
   const [pendingReviewsCount, setPendingReviewsCount] = useState(0);
@@ -527,6 +531,19 @@ function AdminWorkspace({
           .then(({ count }) => setPendingReviewsCount(count ?? 0));
       }
 
+      if (hasModuleAccess('mobile_numbers')) {
+        supabase
+          .from('mobile_numbers')
+          .select('*')
+          .order('last_seen_at', { ascending: false })
+          .limit(500)
+          .then(({ data: mobileData, error: mobileErr }) => {
+            if (!mobileErr && Array.isArray(mobileData)) {
+              setMobileNumbers(mobileData as AdminMobileNumberRow[]);
+            }
+          });
+      }
+
       if (canManageStaff) {
         const { data: staffData, error: staffError } = await supabase.rpc('admin_list_staff');
         if (staffError) throw new Error('staff failed');
@@ -570,6 +587,9 @@ function AdminWorkspace({
         void loadData({ silent: true });
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'design_requests' }, () => {
+        void loadData({ silent: true });
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'mobile_numbers' }, () => {
         void loadData({ silent: true });
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'newsletter_subscribers' }, () => {
@@ -719,6 +739,7 @@ function AdminWorkspace({
     { heading: 'Orders', items: [
       { tab: 'orders', label: 'Orders', Icon: ClipboardList, show: hasModuleAccess('orders') },
       { tab: 'payments', label: 'Payments', Icon: Wallet, show: hasModuleAccess('payments') },
+      { tab: 'mobile_numbers', label: 'Mobile Numbers', Icon: Phone, show: hasModuleAccess('mobile_numbers') },
       { tab: 'custom', label: 'Point of Sale', Icon: Wand2, show: hasModuleAccess('custom') },
     ] },
     { heading: 'Website', items: [
@@ -768,6 +789,7 @@ function AdminWorkspace({
         collections: [] as CollectionRow[],
         requests: [] as DesignRequestRow[],
         staff: [] as StaffRow[],
+        mobiles: [] as AdminMobileNumberRow[],
       };
     }
 
@@ -805,8 +827,11 @@ function AdminWorkspace({
       collections: collections.filter((c) => matchText(c.label) || matchText(c.slug)).slice(0, 3),
       requests: requests.filter((r) => matchText(r.email) || matchText(r.message) || matchText(r.size)).slice(0, 3),
       staff: staff.filter((s) => matchText(s.email) || matchText(s.role)).slice(0, 3),
+      mobiles: mobileNumbers
+        .filter((m) => matchText(m.phone) || matchText(m.full_name) || matchText(m.email) || matchText(m.city))
+        .slice(0, 4),
     };
-  }, [navGroups, trimmedAdminQ, canManageOrders, canManageCatalogue, orders, products, coupons, categories, collections, requests, staff]);
+  }, [navGroups, trimmedAdminQ, canManageOrders, canManageCatalogue, orders, products, coupons, categories, collections, requests, staff, mobileNumbers]);
 
   const jumpToTab = (nextTab: Tab, opts?: { orderId?: string; productId?: string; stockFilter?: 'all' | 'out' | 'low' }) => {
     setTab(nextTab);
@@ -1156,7 +1181,9 @@ function AdminWorkspace({
                           ? outOfStockCount + lowStockCount
                           : item.tab === 'notifications' && unreadAlertsCount > 0
                             ? unreadAlertsCount
-                            : undefined
+                            : item.tab === 'mobile_numbers' && mobileNumbers.length > 0
+                              ? mobileNumbers.length
+                              : undefined
                     }
                   >
                     {item.label}
@@ -1251,7 +1278,7 @@ function AdminWorkspace({
               effectiveOwnerWhatsapp={effectiveOwnerWhatsapp}
               stockWhatsAppMessage={stockWhatsAppMessage}
             />
-          ) : tab === 'categories' ? <CategoriesAdmin categories={categories} onRefresh={refresh} /> : tab === 'collections' ? <CollectionsAdmin collections={collections} onRefresh={refresh} /> : tab === 'homepage' ? <HomepageAdmin canEdit={canManageContent} /> : tab === 'orders' ? <AdminOrdersPanel orders={orders} onRefresh={refresh} canDelete={isSuperAdmin} focusedOrderId={focusedOrderId} /> : tab === 'payments' ? <AdminPaymentsPanel canEdit={canManageOrders} isSuperAdmin={isSuperAdmin} onOpenOrders={() => jumpToTab('orders')} /> : tab === 'custom' ? <AdminPosPanel products={products} orders={orders} onCompleted={refresh} /> : tab === 'coupons' ? <Coupons coupons={coupons} onRefresh={refresh} /> : tab === 'campaigns' ? <CampaignsAdmin products={products} onRefresh={refresh} /> : tab === 'notifications' ? <NotificationsAdmin /> : tab === 'reviews' ? <ReviewsAdminPanel products={products} canToggle={canManageCatalogue} onRefreshCatalogue={refresh} /> : tab === 'verses' ? <VersesAdmin verses={verses} divineNames={divineNames} onRefresh={refresh} /> : tab === 'media' ? <MediaAdmin media={media} onRefresh={refresh} /> : tab === 'settings' ? <SiteSettingsAdmin canEdit={canManageContent} isSuperAdmin={isSuperAdmin} /> : tab === 'staff' ? <StaffAdmin staff={staff} currentRole={role} onRefresh={refresh} /> : <DesignRequests requests={requests} products={products} onRefresh={refresh} legacyRole={toLegacyRole(role)} />}
+          ) : tab === 'categories' ? <CategoriesAdmin categories={categories} onRefresh={refresh} /> : tab === 'collections' ? <CollectionsAdmin collections={collections} onRefresh={refresh} /> : tab === 'homepage' ? <HomepageAdmin canEdit={canManageContent} /> : tab === 'orders' ? <AdminOrdersPanel orders={orders} onRefresh={refresh} canDelete={isSuperAdmin} focusedOrderId={focusedOrderId} /> : tab === 'payments' ? <AdminPaymentsPanel canEdit={canManageOrders} isSuperAdmin={isSuperAdmin} onOpenOrders={() => jumpToTab('orders')} /> : tab === 'mobile_numbers' ? <MobileNumbersAdmin rows={mobileNumbers} canDelete={isAdminOrSuper} onRefresh={refresh} /> : tab === 'custom' ? <AdminPosPanel products={products} orders={orders} onCompleted={refresh} /> : tab === 'coupons' ? <Coupons coupons={coupons} onRefresh={refresh} /> : tab === 'campaigns' ? <CampaignsAdmin products={products} onRefresh={refresh} /> : tab === 'notifications' ? <NotificationsAdmin /> : tab === 'reviews' ? <ReviewsAdminPanel products={products} canToggle={canManageCatalogue} onRefreshCatalogue={refresh} /> : tab === 'verses' ? <VersesAdmin verses={verses} divineNames={divineNames} onRefresh={refresh} /> : tab === 'media' ? <MediaAdmin media={media} onRefresh={refresh} /> : tab === 'settings' ? <SiteSettingsAdmin canEdit={canManageContent} isSuperAdmin={isSuperAdmin} /> : tab === 'staff' ? <StaffAdmin staff={staff} currentRole={role} onRefresh={refresh} /> : <DesignRequests requests={requests} products={products} onRefresh={refresh} legacyRole={toLegacyRole(role)} />}
         </main>
       </div>
     </div>
@@ -1273,6 +1300,7 @@ function AdminSearchPanel({
     collections: CollectionRow[];
     requests: DesignRequestRow[];
     staff: StaffRow[];
+    mobiles: AdminMobileNumberRow[];
   };
   onSelectTab: (tab: Tab, opts?: { orderId?: string; productId?: string }) => void;
 }) {
@@ -1284,7 +1312,8 @@ function AdminSearchPanel({
     results.categories.length > 0 ||
     results.collections.length > 0 ||
     results.requests.length > 0 ||
-    results.staff.length > 0;
+    results.staff.length > 0 ||
+    results.mobiles.length > 0;
 
   if (!hasAny) {
     return (
@@ -1371,10 +1400,15 @@ function AdminSearchPanel({
         </div>
       )}
 
-      {(results.coupons.length > 0 || results.categories.length > 0 || results.collections.length > 0 || results.requests.length > 0 || results.staff.length > 0) && (
+      {(results.coupons.length > 0 || results.categories.length > 0 || results.collections.length > 0 || results.requests.length > 0 || results.staff.length > 0 || results.mobiles.length > 0) && (
         <div className="border-t border-slate-100 pt-2.5">
           <p className="px-2 text-[0.65rem] font-bold uppercase tracking-wider text-slate-400">Other Matches</p>
           <div className="mt-1 flex flex-wrap gap-1.5 px-2">
+            {results.mobiles.map((m) => (
+              <button key={m.id} type="button" onClick={() => onSelectTab('mobile_numbers')} className="rounded-full border border-[#C6A15B]/50 bg-[#FFF9F1] px-2.5 py-1 text-xs font-semibold text-[#64152F] hover:border-[#64152F]">
+                Mobile: {m.phone}{m.full_name ? ` (${m.full_name})` : ''}
+              </button>
+            ))}
             {results.coupons.map((c) => (
               <button key={c.id} type="button" onClick={() => onSelectTab('coupons')} className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800 hover:border-[#64152F]">
                 Coupon: {c.code}
