@@ -5,6 +5,8 @@ import Logo from '@/components/Logo';
 import Layout from '@/components/Layout';
 import { AboutPage } from '@/pages/ContentPages';
 import { imageSrcSet } from '@/lib/products';
+// @ts-expect-error ESM serverless sitemap module typed via runtime JS
+import { buildSitemapXml } from '../../api/sitemap.js';
 
 const mockSettings = {
   upi_enabled: false,
@@ -178,5 +180,31 @@ describe('Stage 3: Store Upgrades', () => {
     );
     const headerQuickNav = container.querySelector('header nav[aria-label="Quick categories"]');
     expect(headerQuickNav).toBeNull();
+  });
+
+  it('builds dynamic sitemap.xml from live products, categories, and collections', () => {
+    const emptyVrindavanXml = buildSitemapXml({
+      baseUrl: 'https://shreeji-alpha.vercel.app/',
+      products: [
+        { slug: 'radha-tee', vrindavan_collection: false, updated_at: '2026-12-29T11:40:14Z' },
+      ],
+      categories: [{ slug: 'tshirts' }],
+      collections: [{ slug: 'vrindavan' }],
+    });
+    expect(emptyVrindavanXml).toContain('<loc>https://shreeji-alpha.vercel.app/products/radha-tee</loc><lastmod>2026-12-29</lastmod>');
+    expect(emptyVrindavanXml).toContain('<loc>https://shreeji-alpha.vercel.app/shop/category/tshirts</loc>');
+    expect(emptyVrindavanXml).not.toContain('/collections/vrindavan');
+
+    const withVrindavanXml = buildSitemapXml({
+      baseUrl: 'https://shreeji-alpha.vercel.app',
+      products: [
+        { slug: 'vrindavan-tee', vrindavan_collection: true, created_at: '2026-12-28T05:00:00Z' },
+      ],
+      categories: [{ slug: 'tshirts' }],
+      collections: [{ slug: 'vrindavan' }, { slug: 'festive' }],
+    });
+    expect(withVrindavanXml).toContain('<loc>https://shreeji-alpha.vercel.app/collections/vrindavan</loc>');
+    expect(withVrindavanXml).toContain('<loc>https://shreeji-alpha.vercel.app/collections/festive</loc>');
+    expect(withVrindavanXml).toContain('<loc>https://shreeji-alpha.vercel.app/products/vrindavan-tee</loc><lastmod>2026-12-28</lastmod>');
   });
 });
