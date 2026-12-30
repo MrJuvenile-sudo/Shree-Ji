@@ -13,6 +13,7 @@ import { fetchActiveCampaigns, campaignBannerUrl, campaignWindowLabel, isCampaig
 import { buildBreadcrumbSchema, buildCatalogSchema, buildOrganizationAndWebsiteSchema, useSeo } from '@/lib/seo';
 import { triggerOwnerNotificationDispatch } from '@/lib/whatsapp';
 import { useBusinessSettings } from '@/lib/settings';
+import { preloadHeroImage, readHomeCache, writeHomeCache } from '@/lib/perf';
 import Reveal from '@/components/Reveal';
 
 const COLLECTION_CARDS = [
@@ -31,8 +32,8 @@ const STYLE_CARDS = [
 export default function HomePage() {
   const [tab, setTab] = useState<string>('all');
   const [quickView, setQuickView] = useState<Product | null>(null);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [products, setProducts] = useState<Product[] | null>(null);
+  const [categories, setCategories] = useState<Category[]>(() => readHomeCache<Category[]>('categories') ?? []);
+  const [products, setProducts] = useState<Product[] | null>(() => readHomeCache<Product[]>('products'));
 
   const { settings } = useBusinessSettings();
 
@@ -67,12 +68,18 @@ export default function HomePage() {
     jsonLd: homeJsonLd,
   });
   const [error, setError] = useState<string | null>(null);
-  const [verses, setVerses] = useState<Record<'hero_verse' | 'story_verse' | 'vrindavan_verse', Verse | null> | null>(null);
-  const [divineNames, setDivineNames] = useState<DivineName[]>([]);
-  const [media, setMedia] = useState<Partial<Record<MediaSlot, { slot_key: MediaSlot; storage_path: string; alt_text: string }>>>({});
-  const [mediaLoaded, setMediaLoaded] = useState(false);
-  const [homeContent, setHomeContent] = useState<HomepageContent | null>(null);
-  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [verses, setVerses] = useState<Record<'hero_verse' | 'story_verse' | 'vrindavan_verse', Verse | null> | null>(() =>
+    readHomeCache<Record<'hero_verse' | 'story_verse' | 'vrindavan_verse', Verse | null>>('verses')
+  );
+  const [divineNames, setDivineNames] = useState<DivineName[]>(() => readHomeCache<DivineName[]>('divineNames') ?? []);
+  const [media, setMedia] = useState<Partial<Record<MediaSlot, { slot_key: MediaSlot; storage_path: string; alt_text: string }>>>(() => {
+    const cached = readHomeCache<Partial<Record<MediaSlot, { slot_key: MediaSlot; storage_path: string; alt_text: string }>>>('media');
+    if (cached?.home_hero?.storage_path) preloadHeroImage(cached.home_hero.storage_path);
+    return cached ?? {};
+  });
+  const [mediaLoaded, setMediaLoaded] = useState<boolean>(() => Boolean(readHomeCache('media')));
+  const [homeContent, setHomeContent] = useState<HomepageContent | null>(() => readHomeCache<HomepageContent>('homeContent'));
+  const [campaigns, setCampaigns] = useState<Campaign[]>(() => readHomeCache<Campaign[]>('campaigns') ?? []);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterWhatsapp, setNewsletterWhatsapp] = useState(false);
   const [newsletterBusy, setNewsletterBusy] = useState(false);
@@ -85,37 +92,77 @@ export default function HomePage() {
   useEffect(() => {
     let cancelled = false;
     const loadHomepage = () => {
-      Promise.all([
-        fetchCategories(),
-        fetchProducts({ limit: 40 }),
-        fetchPublishedVerses(),
-        fetchActiveMedia(),
-        fetchPublishedDivineNames(),
-        fetchHomepageContent(),
-        fetchActiveCampaigns().catch(() => [] as Campaign[]),
-      ])
-        .then(([cats, all, versesData, mediaData, namesData, contentData, campaignsData]) => {
+      // Fetch each slice independently so above-the-fold hero text & hero media
+      // never wait behind heavier product/variant/campaign queries.
+      fetchHomepageContent()
+        .then((contentData) => {
           if (cancelled) return;
-          setCategories(cats);
-          setProducts(all);
-          setVerses(versesData);
-          setDivineNames(namesData);
           setHomeContent(contentData);
-          setCampaigns(campaignsData);
+          writeHomeCache('homeContent', contentData);
+        })
+        .catch(() => undefined);
+
+      fetchActiveMedia()
+        .then((mediaData) => {
+          if (cancelled) return;
           const resolved: Partial<Record<MediaSlot, { slot_key: MediaSlot; storage_path: string; alt_text: string }>> = {};
           for (const asset of Object.values(mediaData)) {
             const url = createMediaUrl(asset.storage_path);
             if (url) resolved[asset.slot_key] = { ...asset, storage_path: url };
           }
+          preloadHeroImage(resolved.home_hero?.storage_path);
           setMedia(resolved);
           setMediaLoaded(true);
+          writeHomeCache('media', resolved);
+        })
+        .catch(() => {
+          if (!cancelled) setMediaLoaded(true);
+        });
+
+      fetchPublishedVerses()
+        .then((versesData) => {
+          if (cancelled) return;
+          setVerses(versesData);
+          writeHomeCache('verses', versesData);
+        })
+        .catch(() => undefined);
+
+      fetchCategories()
+        .then((cats) => {
+          if (cancelled) return;
+          setCategories(cats);
+          writeHomeCache('categories', cats);
+        })
+        .catch(() => undefined);
+
+      fetchProducts({ limit: 40 })
+        .then((all) => {
+          if (cancelled) return;
+          setError(null);
+          setProducts(all);
+          writeHomeCache('products', all);
         })
         .catch((e: unknown) => {
           if (!cancelled) {
             setError(e instanceof Error ? e.message : 'Could not load products.');
-            setMediaLoaded(true);
           }
         });
+
+      fetchPublishedDivineNames()
+        .then((namesData) => {
+          if (cancelled) return;
+          setDivineNames(namesData);
+          writeHomeCache('divineNames', namesData);
+        })
+        .catch(() => undefined);
+
+      fetchActiveCampaigns()
+        .then((campaignsData) => {
+          if (cancelled) return;
+          setCampaigns(campaignsData);
+          writeHomeCache('campaigns', campaignsData);
+        })
+        .catch(() => undefined);
     };
 
     loadHomepage();

@@ -6,6 +6,7 @@ import Layout from '@/components/Layout';
 import { AboutPage } from '@/pages/ContentPages';
 import { imageSrcSet, type Product } from '@/lib/products';
 import { buildCatalogSchema, buildProductSchema, normalizeCanonicalUrl, useSeo } from '@/lib/seo';
+import { preloadHeroImage, readHomeCache, warmStorageConnection, writeHomeCache } from '@/lib/perf';
 // @ts-expect-error ESM serverless sitemap module typed via runtime JS
 import { buildSitemapXml } from '../../api/sitemap.js';
 
@@ -289,5 +290,28 @@ describe('Stage 3: Store Upgrades', () => {
     const ldNode = document.head.querySelector<HTMLScriptElement>('script[data-seo-dynamic="true"]');
     expect(ldNode?.textContent).toContain('"Product"');
     expect(ldNode?.textContent).toContain('"ratingValue":4.8');
+  });
+
+  it('caches homepage SWR data safely, expires stale entries, and preloads cached hero images once', () => {
+    localStorage.clear();
+    document.head.querySelectorAll('link[rel="preload"][as="image"]').forEach((n) => n.remove());
+
+    expect(readHomeCache('homeContent')).toBeNull();
+    writeHomeCache('homeContent', { hero: { eyebrow: '॥ श्री राधारमणो विजयते ॥', title: null, subtitle: null } });
+    expect(readHomeCache<{ hero: { eyebrow: string } }>('homeContent')?.hero.eyebrow).toBe('॥ श्री राधारमणो विजयते ॥');
+    expect(readHomeCache('homeContent', -1)).toBeNull();
+
+    localStorage.setItem('shreeji.home.v1.corrupt', '{not-json');
+    expect(readHomeCache('corrupt')).toBeNull();
+
+    const heroUrl = 'https://cwaunngnverqkstmgonx.supabase.co/storage/v1/object/public/site-media/slots/hero.jpeg';
+    writeHomeCache('media', { home_hero: { slot_key: 'home_hero', storage_path: heroUrl, alt_text: '' } });
+    warmStorageConnection();
+    preloadHeroImage(heroUrl);
+
+    const preloads = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="preload"][as="image"]'));
+    expect(preloads.filter((l) => l.href === heroUrl)).toHaveLength(1);
+    expect(preloads.find((l) => l.href === heroUrl)?.getAttribute('fetchpriority')).toBe('high');
+    localStorage.clear();
   });
 });

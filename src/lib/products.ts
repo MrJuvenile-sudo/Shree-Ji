@@ -2,6 +2,19 @@ import { supabase } from '@/lib/supabase';
 import { createMediaUrl } from '@/lib/content';
 import { scoreProductMatch } from '@/lib/search';
 
+const CATALOG_TTL_MS = 15_000;
+let cachedCategories: { data: Category[]; ts: number } | null = null;
+let inflightCategories: Promise<Category[]> | null = null;
+const cachedProductQueries = new Map<string, { data: Product[]; ts: number }>();
+const inflightProductQueries = new Map<string, Promise<Product[]>>();
+
+export function invalidateCatalogCache(): void {
+  cachedCategories = null;
+  inflightCategories = null;
+  cachedProductQueries.clear();
+  inflightProductQueries.clear();
+}
+
 export interface Category {
   id: string;
   slug: string;
@@ -129,12 +142,27 @@ export function imageSrcSet(
 }
 
 export async function fetchCategories(): Promise<Category[]> {
-  const { data, error } = await supabase
-    .from('categories')
-    .select('*')
-    .order('sort_order');
-  if (error) throw new Error(`Could not load categories: ${error.message}`);
-  return data ?? [];
+  if (cachedCategories && Date.now() - cachedCategories.ts < CATALOG_TTL_MS) {
+    return cachedCategories.data;
+  }
+  if (inflightCategories) return inflightCategories;
+
+  inflightCategories = (async () => {
+    const { data, error } = await supabase
+      .from('categories')
+      .select('*')
+      .order('sort_order');
+    if (error) throw new Error(`Could not load categories: ${error.message}`);
+    const rows = data ?? [];
+    cachedCategories = { data: rows, ts: Date.now() };
+    return rows;
+  })();
+
+  try {
+    return await inflightCategories;
+  } finally {
+    inflightCategories = null;
+  }
 }
 
 export async function fetchCollectionBySlug(slug: string): Promise<StoreCollection | null> {
@@ -176,7 +204,7 @@ export async function uploadProductImage(file: File, productName: string): Promi
   return { path, alt: productName.trim() };
 }
 
-export async function fetchProducts(filters: ProductFilters = {}): Promise<Product[]> {
+async function runFetchProducts(filters: ProductFilters): Promise<Product[]> {
   let query = supabase
     .from('products')
     .select('*, categories:category_id (id, slug, label), product_variants (id, product_id, size, sku, stock)')
@@ -238,6 +266,51 @@ export async function fetchProducts(filters: ProductFilters = {}): Promise<Produ
     products = products.slice(0, filters.limit);
   }
   return products;
+}
+
+export async function fetchProducts(filters: ProductFilters = {}): Promise<Product[]> {
+  const isUnfilteredLimit =
+    !filters.categoryId &&
+    !filters.collectionId &&
+    !filters.audience &&
+    !filters.vrindavan &&
+    !filters.search?.trim() &&
+    filters.minPrice == null &&
+    filters.maxPrice == null &&
+    !filters.inStockOnly &&
+    (!filters.sort || filters.sort === 'featured');
+
+  if (isUnfilteredLimit && filters.limit && filters.limit <= 120) {
+    const fullEntry = cachedProductQueries.get('{"limit":120}');
+    if (fullEntry && Date.now() - fullEntry.ts < CATALOG_TTL_MS) {
+      return fullEntry.data.slice(0, filters.limit);
+    }
+    const fullInflight = inflightProductQueries.get('{"limit":120}');
+    if (fullInflight) {
+      const all = await fullInflight;
+      return all.slice(0, filters.limit);
+    }
+  }
+
+  const key = JSON.stringify(filters);
+  const cached = cachedProductQueries.get(key);
+  if (cached && Date.now() - cached.ts < CATALOG_TTL_MS) {
+    return cached.data;
+  }
+  const existingInflight = inflightProductQueries.get(key);
+  if (existingInflight) return existingInflight;
+
+  const promise = runFetchProducts(filters).then((rows) => {
+    cachedProductQueries.set(key, { data: rows, ts: Date.now() });
+    return rows;
+  });
+  inflightProductQueries.set(key, promise);
+
+  try {
+    return await promise;
+  } finally {
+    inflightProductQueries.delete(key);
+  }
 }
 
 export async function fetchProductBySlug(slug: string): Promise<Product | null> {

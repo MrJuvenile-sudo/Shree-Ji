@@ -369,3 +369,46 @@ describe('Stage 1 #4 — Branded ConfirmDialog replaces browser prompt/confirm',
     });
   });
 });
+
+describe('Homepage hero decoupling & SWR fast render', () => {
+  it('renders hero text immediately when homepage content resolves even while catalog fetch is still pending', async () => {
+    localStorage.clear();
+    mockFetchProducts.mockReturnValue(new Promise(() => undefined));
+    mockFetchCategories.mockResolvedValue([]);
+    mockFetchHomepageContent.mockResolvedValue({
+      hero: {
+        eyebrow: '॥ श्री राधारमणो विजयते ॥',
+        title: null,
+        subtitle: null,
+      },
+      collectionsSection: { eyebrow: null, title: null, description: null },
+      collectionCards: [],
+      editSection: { eyebrow: null, title: null, description: null },
+      customizeSection: {
+        eyebrow: null,
+        title: null,
+        description: null,
+        preview_line_1: null,
+        preview_line_2: null,
+      },
+      styleSection: { eyebrow: null, title: null, description: null },
+      styleCards: [],
+      vrindavanSection: { eyebrow: null, title: null, description: null, cta: null },
+      whySection: { eyebrow: null, title: null, description: null },
+      whyCards: [],
+      newsletter: { eyebrow: null, title: null, description: null, consent_note: null },
+    });
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <HomePage />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('॥ श्री राधारमणो विजयते ॥')).toBeInTheDocument();
+    });
+    unmount();
+    localStorage.clear();
+  });
+});
